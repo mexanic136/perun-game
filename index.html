@@ -1536,6 +1536,10 @@ function toggleUpgradeMenu(show) {
 }
 
 function renderUpgradeList() {
+  if (!document.getElementById('upg-scrap-display')) {
+    if (typeof renderVisualForge === 'function') renderVisualForge();
+    return;
+  }
   document.getElementById('upg-scrap-display').innerText = 'МЕТАЛЛ В БУНКЕРЕ: ' + mech.scrap + ' т';
   var items = [
     { key: 'reactor', title: 'Реактор «Заря-4»', desc: '+25% к скорости генерации энергии за уровень' },
@@ -2548,7 +2552,4637 @@ if (typeof exitBaseToNextPlanet === 'function' && typeof upgrades !== 'undefined
   };
 }
 
-draw();
+// ================= ЭТАП 1: СТЕНЫ, АВТОЧИНИТОР, РАДАР И АВТОСОХРАНЕНИЕ =================
+
+baseState.wallLevel = 0;      // 0 - не построены, 1..4 - уровни стен
+baseState.autoRepairLevel = 0;// 0 - не построен, 1..3 - уровни авточинитора
+baseState.radarLevel = 1;     // 1..3 - уровень радара (для будущей глобальной карты)
+baseState.walls = [];
+var repairBeams = [];
+
+// Генерация 8 секций защитного периметра вокруг штаба (с 4 проездами для «Перуна»)
+function buildBaseWalls() {
+  baseState.walls = [];
+  if (baseState.wallLevel <= 0) return;
+
+  var maxHp = 600 + (baseState.wallLevel - 1) * 450;
+  // Координаты секций (оставляем проезды по центру каждой стороны для титана)
+  var layout = [
+    // Верхняя стена (левая и правая секции)
+    { x: 295, y: 225, w: 90, h: 16 },
+    { x: 465, y: 225, w: 90, h: 16 },
+    // Нижняя стена (левая и правая секции)
+    { x: 295, y: 409, w: 90, h: 16 },
+    { x: 465, y: 409, w: 90, h: 16 },
+    // Левая стена (верхняя и нижняя секции)
+    { x: 295, y: 241, w: 16, h: 50 },
+    { x: 295, y: 359, w: 16, h: 50 },
+    // Правая стена (верхняя и нижняя секции)
+    { x: 539, y: 241, w: 16, h: 50 },
+    { x: 539, y: 359, w: 16, h: 50 }
+  ];
+
+  for (var i = 0; i < layout.length; i++) {
+    baseState.walls.push({
+      x: layout[i].x,
+      y: layout[i].y,
+      w: layout[i].w,
+      h: layout[i].h,
+      hp: maxHp,
+      maxHp: maxHp
+    });
+  }
+}
+
+function upgradeBaseWalls() {
+  var cost = 150 + baseState.wallLevel * 120;
+  if (baseState.wallLevel >= 4 || mech.scrap < cost) return;
+  mech.scrap -= cost;
+  baseState.wallLevel++;
+  buildBaseWalls();
+  if (typeof playTone === 'function') playTone(180, 360, 0.35, 'square', 0.22);
+  sayOptimist("Периметр укреплен! Возведены защитные стены уровня " + baseState.wallLevel + " с проходами для «Перуна».");
+  saveGameProgress();
+  renderBaseUI();
+  updateHUD();
+}
+
+function upgradeAutoRepair() {
+  var cost = 180 + baseState.autoRepairLevel * 140;
+  if (baseState.autoRepairLevel >= 3 || mech.scrap < cost) return;
+  mech.scrap -= cost;
+  baseState.autoRepairLevel++;
+  if (typeof playTone === 'function') playTone(320, 640, 0.3, 'triangle', 0.2);
+  sayOptimist("Авточинитор стен «Рем-Бот» (Ур. " + baseState.autoRepairLevel + ") введен в строй! Поврежденные секции завариваются автоматически.");
+  saveGameProgress();
+  renderBaseUI();
+  updateHUD();
+}
+
+function upgradeBaseRadar() {
+  var cost = 200 * baseState.radarLevel;
+  if (baseState.radarLevel >= 3 || mech.scrap < cost) return;
+  mech.scrap -= cost;
+  baseState.radarLevel++;
+  if (typeof playTone === 'function') playTone(400, 820, 0.4, 'sine', 0.22);
+  sayOptimist("Квантовый радар базы расширен до уровня " + baseState.radarLevel + "! Радиус сканирования сектора увеличен.");
+  saveGameProgress();
+  renderBaseUI();
+  updateHUD();
+}
+
+// Расширяем интерфейс базы новыми постройками (Стены, Авточинитор, Радар)
+var prevRenderBaseUI = renderBaseUI;
+renderBaseUI = function() {
+  prevRenderBaseUI();
+  if (!inBaseMode) return;
+
+  var wallCost = 150 + baseState.wallLevel * 120;
+  var repCost = 180 + baseState.autoRepairLevel * 140;
+  var radCost = 200 * baseState.radarLevel;
+
+  var wallBtnText = baseState.wallLevel === 0 ? 'Построить стены (' + wallCost + 'т)' :
+                    (baseState.wallLevel >= 4 ? 'МАКС. БРОНЯ СТЕН' : 'Улучшить стены (' + wallCost + 'т)');
+  var repBtnText = baseState.autoRepairLevel === 0 ? 'Построить Рем-Бот (' + repCost + 'т)' :
+                   (baseState.autoRepairLevel >= 3 ? 'МАКС. МОЩНОСТЬ' : 'Улучшить Рем-Бот (' + repCost + 'т)');
+  var radBtnText = baseState.radarLevel >= 3 ? 'МАКС. ДАЛЬНОСТЬ' : 'Улучшить Радар (' + radCost + 'т)';
+
+  var extraRow = document.createElement('div');
+  extraRow.style.cssText = 'display:flex; gap:8px; margin-bottom:8px;';
+  extraRow.innerHTML =
+    '<div style="background:#171f1c; border:1px solid #4ade80; padding:6px 8px; flex:1; text-align:center;">' +
+      '<div style="font-size:11px; color:#4ade80; font-weight:bold;">ЗАЩИТНЫЕ СТЕНЫ [УР.' + baseState.wallLevel + '/4]</div>' +
+      '<div style="font-size:10px; color:#a8d5ba; margin:2px 0;">Периметр обороны штаба</div>' +
+      '<button onclick="upgradeBaseWalls()" ' + (baseState.wallLevel >= 4 ? 'disabled' : '') + ' style="padding:4px; font-size:10px; text-align:center; margin:0; border-color:#4ade80;">' + wallBtnText + '</button>' +
+    '</div>' +
+    '<div style="background:#171f1c; border:1px solid #38bdf8; padding:6px 8px; flex:1; text-align:center;">' +
+      '<div style="font-size:11px; color:#38bdf8; font-weight:bold;">АВТОЧИНИТОР СТЕН [УР.' + baseState.autoRepairLevel + '/3]</div>' +
+      '<div style="font-size:10px; color:#a8d5ba; margin:2px 0;">Авторемонт за металл</div>' +
+      '<button onclick="upgradeAutoRepair()" ' + (baseState.autoRepairLevel >= 3 ? 'disabled' : '') + ' style="padding:4px; font-size:10px; text-align:center; margin:0; border-color:#38bdf8;">' + repBtnText + '</button>' +
+    '</div>' +
+    '<div style="background:#171f1c; border:1px solid #a855f7; padding:6px 8px; flex:1; text-align:center;">' +
+      '<div style="font-size:11px; color:#a855f7; font-weight:bold;">РАДАР СЕКТОРА [УР.' + baseState.radarLevel + '/3]</div>' +
+      '<div style="font-size:10px; color:#a8d5ba; margin:2px 0;">Дальность разведки карты</div>' +
+      '<button onclick="upgradeBaseRadar()" ' + (baseState.radarLevel >= 3 ? 'disabled' : '') + ' style="padding:4px; font-size:10px; text-align:center; margin:0; border-color:#a855f7;">' + radBtnText + '</button>' +
+    '</div>';
+
+  // Вставляем новый ряд построек перед нижним рядом кнопок действий
+  var rows = baseUI.children;
+  if (rows.length >= 3) {
+    baseUI.insertBefore(extraRow, rows[rows.length - 1]);
+  } else {
+    baseUI.appendChild(extraRow);
+  }
+};
+
+// При входе на базу восстанавливаем стены периметра
+var prevEnterBaseWalls = enterBaseMode;
+enterBaseMode = function() {
+  prevEnterBaseWalls();
+  buildBaseWalls();
+  saveGameProgress();
+  renderBaseUI();
+};
+
+// Физика стен, столкновений и работы Авточинитора в игровом цикле базы
+var autoRepairTick = 0;
+var prevWallsUpdate = update;
+
+update = function() {
+  prevWallsUpdate();
+
+  if (!inBaseMode || gameOver || (typeof isPaused !== 'undefined' && isPaused)) return;
+
+  // 1. Попадания вражеских снарядов по стенам базы
+  for (var i = projectiles.length - 1; i >= 0; i--) {
+    var p = projectiles[i];
+    if (p.type === 'enemy') {
+      for (var w = 0; w < baseState.walls.length; w++) {
+        var wall = baseState.walls[w];
+        if (wall.hp > 0 && p.x >= wall.x && p.x <= wall.x + wall.w && p.y >= wall.y && p.y <= wall.y + wall.h) {
+          wall.hp = Math.max(0, wall.hp - p.damage);
+          createParticles(p.x, p.y, '#94a3b8', 8);
+          projectiles.splice(i, 1);
+          break;
+        }
+      }
+    }
+  }
+
+  // 2. Враги и «Перун» не проходят сквозь уцелевшие стены
+  for (var w = 0; w < baseState.walls.length; w++) {
+    var wall = baseState.walls[w];
+    if (wall.hp <= 0) continue;
+
+    // Отталкиваем врагов от стен
+    for (var e = 0; e < enemies.length; e++) {
+      var en = enemies[e];
+      var cx = Math.max(wall.x, Math.min(en.x, wall.x + wall.w));
+      var cy = Math.max(wall.y, Math.min(en.y, wall.y + wall.h));
+      var dx = en.x - cx, dy = en.y - cy;
+      var dSq = dx * dx + dy * dy;
+      if (dSq < en.radius * en.radius) {
+        var d = Math.sqrt(dSq) || 0.01;
+        en.x += (dx / d) * (en.radius - d);
+        en.y += (dy / d) * (en.radius - d);
+      }
+    }
+
+    // Отталкиваем «Перуна» от стен (титан проходит через центральные ворота)
+    var mcx = Math.max(wall.x, Math.min(mech.x, wall.x + wall.w));
+    var mcy = Math.max(wall.y, Math.min(mech.y, wall.y + wall.h));
+    var mdx = mech.x - mcx, mdy = mech.y - mcy;
+    var mdSq = mdx * mdx + mdy * mdy;
+    if (mdSq < mech.radius * mech.radius) {
+      var md = Math.sqrt(mdSq) || 0.01;
+      mech.x += (mdx / md) * (mech.radius - md);
+      mech.y += (mdy / md) * (mech.radius - md);
+    }
+  }
+
+  // 3. Работа Авточинитора стен («Рем-Бот») раз в секунду
+  if (baseState.autoRepairLevel > 0) {
+    autoRepairTick++;
+    if (autoRepairTick >= 60) {
+      autoRepairTick = 0;
+      var healAmount = 45 * baseState.autoRepairLevel;
+      var scrapCost = Math.max(1, 4 - baseState.autoRepairLevel); // Ур.1: 3т, Ур.2: 2т, Ур.3: 1т
+
+      for (var w = 0; w < baseState.walls.length; w++) {
+        var wall = baseState.walls[w];
+        if (wall.hp < wall.maxHp && mech.scrap >= scrapCost) {
+          wall.hp = Math.min(wall.maxHp, wall.hp + healAmount);
+          mech.scrap -= scrapCost;
+          repairBeams.push({
+            x1: 425, y1: 325,
+            x2: wall.x + wall.w / 2, y2: wall.y + wall.h / 2,
+            timer: 18
+          });
+          updateHUD();
+        }
+      }
+    }
+  }
+};
+
+// Отрисовка стен базы и ремонтных лучей Авточинитора
+var prevWallsDraw = draw;
+draw = function() {
+  prevWallsDraw();
+  if (!inBaseMode) return;
+
+  ctx.save();
+  // Рисуем стены периметра
+  for (var i = 0; i < baseState.walls.length; i++) {
+    var w = baseState.walls[i];
+    if (w.hp <= 0) {
+      // Фундамент разрушенной секции (восстановится Авточинитором или при перестройке)
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(w.x, w.y, w.w, w.h);
+      ctx.setLineDash([]);
+      continue;
+    }
+
+    var ratio = w.hp / w.maxHp;
+    ctx.fillStyle = baseState.wallLevel >= 3 ? '#334155' : '#4b5563';
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.strokeStyle = baseState.wallLevel >= 3 ? '#38bdf8' : '#94a3b8';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(w.x, w.y, w.w, w.h);
+
+    // Полоска прочности поврежденной стены
+    if (ratio < 1) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(w.x, w.y - 6, w.w, 3);
+      ctx.fillStyle = ratio > 0.4 ? '#4ade80' : '#ef4444';
+      ctx.fillRect(w.x, w.y - 6, w.w * ratio, 3);
+    }
+  }
+
+  // Рисуем лучи Авточинитора «Рем-Бот»
+  for (var i = repairBeams.length - 1; i >= 0; i--) {
+    var b = repairBeams[i];
+    ctx.beginPath();
+ctx.moveTo(b.x1, b.y1);
+ctx.lineTo(b.x2, b.y2);
+ctx.strokeStyle = 'rgba(74, 222, 128, 0.8)';
+ctx.lineWidth = 2;
+ctx.stroke();
+createParticles(b.x2, b.y2, '#4ade80', 1);
+b.timer--;
+if (b.timer <= 0) repairBeams.splice(i, 1);
+}
+ctx.restore();
+};
+// ================= СИСТЕМА АВТОСОХРАНЕНИЯ В БРАУЗЕРЕ (LOCALSTORAGE) =================
+var SAVE_KEY = 'perun_sok_save_v1';
+function saveGameProgress() {
+try {
+var data = {
+difficulty: selectedDifficulty,
+scrap: mech.scrap,
+railAmmo: mech.railAmmo,
+gradAmmo: mech.gradAmmo,
+maxHp: mech.maxHp,
+upgrades: upgrades,
+base: {
+drillLevel: baseState.drillLevel,
+wallLevel: baseState.wallLevel,
+autoRepairLevel: baseState.autoRepairLevel,
+radarLevel: baseState.radarLevel,
+turrets: baseState.turrets.map(function(t) {
+return { x: t.x, y: t.y, type: t.type, level: t.level, cooldown: 0 };
+})
+}
+};
+localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+updateContinueButton();
+} catch (e) {}
+}
+function loadGameProgress() {
+try {
+var raw = localStorage.getItem(SAVE_KEY);
+if (!raw) return;
+var data = JSON.parse(raw);
+selectedDifficulty = data.difficulty || 'normal';
+selectDiff(selectedDifficulty);
+initAudio();
+inMainMenu = false;
+mainMenuOverlay.style.display = 'none';
+mech.scrap = data.scrap || 150;
+mech.railAmmo = data.railAmmo || 8;
+mech.gradAmmo = data.gradAmmo || 4;
+mech.maxHp = data.maxHp || 4500;
+mech.hp = mech.maxHp;
+if (data.upgrades) {
+upgrades.reactor = data.upgrades.reactor || 1;
+upgrades.railgun = data.upgrades.railgun || 1;
+upgrades.harvester = data.upgrades.harvester || 1;
+upgrades.armor = data.upgrades.armor || 1;
+}
+if (data.base) {
+baseState.drillLevel = data.base.drillLevel || 1;
+baseState.wallLevel = data.base.wallLevel || 0;
+baseState.autoRepairLevel = data.base.autoRepairLevel || 0;
+baseState.radarLevel = data.base.radarLevel || 1;
+if (data.base.turrets) baseState.turrets = data.base.turrets;
+}
+enterBaseMode();
+sayOptimist("Сохранение загружено! Вы на Опорной Базе СОК, все постройки и улучшения «Перуна» восстановлены.");
+} catch (e) {}
+}
+// Добавляем кнопку «Продолжить кампанию» в Главное меню
+var continueBtn = document.createElement('button');
+continueBtn.id = 'btn-continue-save';
+continueBtn.innerText = '[ ЗАГРУЗИТЬ СОХРАНЕНИЕ (БАЗА СОК) ]';
+continueBtn.style.cssText = 'display:none; text-align:center; margin-top:8px; background:#1e293b; border:2px solid #fb923c; color:#fb923c; font-weight:bold; font-size:13px; padding:11px;';
+continueBtn.onclick = loadGameProgress;
+var menuInner = document.querySelector('#main-menu-overlay > div');
+if (menuInner) {
+var startBtnEl = menuInner.querySelector('button[onclick="startBattle()"]');
+if (startBtnEl && startBtnEl.nextSibling) {
+menuInner.insertBefore(continueBtn, startBtnEl.nextSibling);
+} else {
+menuInner.appendChild(continueBtn);
+}
+}
+function updateContinueButton() {
+try {
+var hasSave = !!localStorage.getItem(SAVE_KEY);
+continueBtn.style.display = hasSave ? 'block' : 'none';
+} catch (e) {}
+}
+updateContinueButton();
+// Автосохранение при прокачке на базе и при вылете с базы
+if (typeof upgradeDrill === 'function') {
+var saveDrillHook = upgradeDrill;
+upgradeDrill = function() { saveDrillHook(); saveGameProgress(); };
+}
+if (typeof buildTurret === 'function') {
+var saveBuildTurretHook = buildTurret;
+buildTurret = function(i, t) { saveBuildTurretHook(i, t); saveGameProgress(); };
+}
+if (typeof upgradeTurret === 'function') {
+var saveUpgTurretHook = upgradeTurret;
+upgradeTurret = function(i) { saveUpgTurretHook(i); saveGameProgress(); };
+}
+if (typeof exitBaseToNextPlanet === 'function') {
+var saveExitBaseHook = exitBaseToNextPlanet;
+exitBaseToNextPlanet = function() { saveGameProgress(); saveExitBaseHook(); };
+}
+
+// ================= ЭТАП 2: НОВЫЕ ВРАГИ, МИНИ-БОСС И АНОМАЛИИ =================
+var anomalies = [];
+
+function generateSectorAnomalies() {
+  anomalies = [];
+  if (typeof inBaseMode !== 'undefined' && inBaseMode) return;
+  var count = 3 + Math.floor(Math.random() * 2);
+  for (var i = 0; i < count; i++) {
+    var ax = 100 + Math.random() * (canvas.width - 200);
+    var ay = 100 + Math.random() * (canvas.height - 200);
+    if (Math.hypot(ax - 425, ay - 325) < 140) continue;
+    var isRad = Math.random() < 0.6;
+    anomalies.push({
+      x: ax, y: ay,
+      radius: 42 + Math.random() * 18,
+      type: isRad ? 'rad' : 'emp',
+      pulse: Math.random() * Math.PI * 2
+    });
+    // Рядом с аномалией лежит ценный лом
+    wrecks.push({
+      x: ax + (Math.random() - 0.5) * 30,
+      y: ay + (Math.random() - 0.5) * 30,
+      value: 45,
+      radius: 14
+    });
+  }
+}
+
+if (typeof startBattle === 'function') {
+  var anomStartHook = startBattle;
+  startBattle = function() { anomStartHook(); generateSectorAnomalies(); };
+}
+if (typeof respawnMech === 'function') {
+  var anomRespawnHook = respawnMech;
+  respawnMech = function() { anomRespawnHook(); generateSectorAnomalies(); };
+}
+
+// Модифицируем спавн врагов для добавления «Осы», «Шквала» и мини-босса «Голиаф»
+var prevStage2Spawn = spawnWave;
+spawnWave = function() {
+  var beforeLen = enemies.length;
+  prevStage2Spawn();
+  var progressRatio = (typeof planetKilledCount !== 'undefined' && typeof planetTotalEnemies !== 'undefined')
+    ? (planetKilledCount / planetTotalEnemies) : 0.3;
+
+  for (var i = beforeLen; i < enemies.length; i++) {
+    var en = enemies[i];
+    var roll = Math.random();
+    if (progressRatio > 0.45 && roll < 0.14) {
+      en.type = 'goliath';
+      en.radius = 24;
+      en.hp = 950;
+      en.maxHp = 950;
+      en.shieldHp = 450;
+      en.maxShieldHp = 450;
+      en.speed = 0.42;
+      en.scrapValue = 140;
+      sayOptimist("ВНИМАНИЕ! Зафиксирован тяжелый шагоход «Голиаф» с энергощитом! Сбивайте щит лазером или «Громобоем»!", true);
+    } else if (roll < 0.32) {
+      en.type = 'kamikaze';
+      en.radius = 10;
+      en.hp = 75;
+      en.maxHp = 75;
+      en.speed = 1.95;
+      en.scrapValue = 20;
+    } else if (progressRatio > 0.2 && roll < 0.48) {
+      en.type = 'artillery';
+      en.radius = 16;
+      en.hp = 260;
+      en.maxHp = 260;
+      en.speed = 0.48;
+      en.scrapValue = 50;
+    }
+  }
+};
+
+var stage2UpdateHook = update;
+update = function() {
+  var active = (typeof inMainMenu === 'undefined' || !inMainMenu) &&
+               (typeof isPaused === 'undefined' || !isPaused) &&
+               !gameOver &&
+               (typeof planetCleared === 'undefined' || !planetCleared);
+
+  // Сохраняем HP «Голиафов» до обычного урона, чтобы сначала урон шёл в их синий щит
+  var goliathPrevHp = [];
+  if (active) {
+    for (var i = 0; i < enemies.length; i++) {
+      if (enemies[i].type === 'goliath' && enemies[i].shieldHp > 0) {
+        goliathPrevHp[i] = enemies[i].hp;
+      }
+    }
+  }
+
+  stage2UpdateHook();
+
+  if (!active) return;
+
+  // 1. Поглощение урона щитом «Голиафа»
+  for (var i = 0; i < enemies.length; i++) {
+    var en = enemies[i];
+    if (en.type === 'goliath' && goliathPrevHp[i] !== undefined && en.hp < goliathPrevHp[i]) {
+      var dmg = goliathPrevHp[i] - en.hp;
+      en.hp = goliathPrevHp[i];
+      en.shieldHp = Math.max(0, en.shieldHp - dmg);
+      createParticles(en.x, en.y, '#38bdf8', 5);
+    }
+  }
+
+  // 2. Особое поведение новых врагов («Оса» и «Шквал»)
+  for (var i = enemies.length - 1; i >= 0; i--) {
+    var en = enemies[i];
+    var dist = Math.hypot(mech.x - en.x, mech.y - en.y);
+    var ang = Math.atan2(mech.y - en.y, mech.x - en.x);
+
+    if (en.type === 'kamikaze') {
+      // Дрон-камикадзе «Оса» летит в упор и подрывается
+      en.x += Math.cos(ang) * 0.85;
+      en.y += Math.sin(ang) * 0.85;
+      en.fireTimer = 0;
+      if (dist < mech.radius + en.radius + 6) {
+        if (mech.shieldTimer <= 0) {
+          mech.hp -= 240;
+          mech.stress = Math.min(100, mech.stress + 8);
+        }
+        createParticles(en.x, en.y, '#f97316', 25);
+        if (typeof playNoise === 'function') playNoise(0.3, 0.25);
+        enemies.splice(i, 1);
+      }
+    } else if (en.type === 'artillery') {
+      // Ракетная установка «Шквал» держит дистанцию и бьет навесом
+      if (dist < 280) {
+        en.x -= Math.cos(ang) * en.speed;
+        en.y -= Math.sin(ang) * en.speed;
+      }
+      if (en.fireTimer > 150) {
+        en.fireTimer = 0;
+        for (var r = 0; r < 3; r++) {
+          var tx = mech.x + (Math.random() - 0.5) * 90;
+          var ty = mech.y + (Math.random() - 0.5) * 90;
+          var ra = Math.atan2(ty - en.y, tx - en.x);
+          projectiles.push({
+            x: en.x, y: en.y,
+            vx: Math.cos(ra) * 3.8, vy: Math.sin(ra) * 3.8,
+            type: 'enemy', damage: 55
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Воздействие аномалий на «Перуна»
+  if (typeof inBaseMode === 'undefined' || !inBaseMode) {
+    for (var i = 0; i < anomalies.length; i++) {
+      var a = anomalies[i];
+      a.pulse += 0.05;
+      if (Math.hypot(mech.x - a.x, mech.y - a.y) < a.radius) {
+        if (a.type === 'rad') {
+          mech.heat = Math.min(100, mech.heat + 0.22);
+          mech.stress = Math.min(100, mech.stress + 0.06);
+        } else {
+          mech.energy = Math.max(0, mech.energy - 0.22);
+        }
+      }
+    }
+  }
+};
+
+// Отрисовка аномалий и визуальных отличий новых врагов
+var stage2DrawHook = draw;
+draw = function() {
+  stage2DrawHook();
+  if ((typeof inMainMenu !== 'undefined' && inMainMenu) || (typeof inBaseMode !== 'undefined' && inBaseMode)) return;
+
+  ctx.save();
+  // Аномалии на земле
+  for (var i = 0; i < anomalies.length; i++) {
+    var a = anomalies[i];
+    var rPulse = a.radius + Math.sin(a.pulse) * 4;
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, rPulse, 0, Math.PI * 2);
+    ctx.fillStyle = a.type === 'rad' ? 'rgba(163, 230, 53, 0.14)' : 'rgba(56, 189, 248, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = a.type === 'rad' ? 'rgba(163, 230, 53, 0.55)' : 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // Особая обводка для «Осы», «Шквала» и щит «Голиафа»
+  for (var i = 0; i < enemies.length; i++) {
+    var en = enemies[i];
+    if (en.type === 'kamikaze') {
+      ctx.beginPath();
+      ctx.arc(en.x, en.y, en.radius + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (en.type === 'artillery') {
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(en.x - en.radius, en.y - en.radius, en.radius * 2, en.radius * 2);
+    } else if (en.type === 'goliath' && en.shieldHp > 0) {
+      ctx.beginPath();
+      ctx.arc(en.x, en.y, en.radius + 7, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+};
+
+// ================= ЭТАП 3: ГЛОБАЛЬНАЯ КАРТА СЕКТОРА И СЮЖЕТ (БЛОК 1) =================
+var sectorState = {
+  storyAct: 1,         // 1: Поиск агента КИЧ, 2: Заводы дронов, 3: Штурм узла связи, 4: Финал сектора
+  kichRescued: false,
+  currentMission: null,
+  defenseTimer: 0,
+  podHp: 1500,
+  maxPodHp: 1500,
+  nodes: [
+    { id: 'vein_1', title: 'Вольфрамовая жила «Восток»', type: 'vein', reqRadar: 1, reqAct: 1, cleared: false, reward: 250, enemies: 25, desc: 'Богатые залежи руды и обломков. Малый гарнизон охраны.' },
+    { id: 'polis_1', title: 'Заброшенный полис «Север-4»', type: 'polis', reqRadar: 1, reqAct: 1, cleared: false, reward: 380, enemies: 45, desc: 'Густые бетонные руины бывшего комбината. Возможны засады.' },
+    { id: 'kich_sos', title: 'СИГНАЛ БЕДСТВИЯ: Агент КИЧ', type: 'story_kich', reqRadar: 1, reqAct: 1, cleared: false, reward: 400, enemies: 999, desc: 'СЮЖЕТ [АКТ I]: Защитите капсулу разведчика КИЧ в течение 60 секунд!' },
+    { id: 'factory_1', title: 'Автономный завод дронов №1', type: 'factory', reqRadar: 2, reqAct: 2, cleared: false, reward: 500, enemies: 65, desc: 'СЮЖЕТ [АКТ II]: Сборочный цех машин. Охраняется шагоходом «Голиаф».' },
+    { id: 'vein_2', title: 'Каньон редких сплавов', type: 'vein', reqRadar: 2, reqAct: 1, cleared: false, reward: 450, enemies: 40, desc: 'Аномальная зона с высокой концентрацией титанового лома.' },
+    { id: 'outpost_1', title: 'Вражеский аванпост связи', type: 'outpost', reqRadar: 2, reqAct: 2, cleared: false, reward: 550, enemies: 75, desc: 'СЮЖЕТ [АКТ II]: Ретранслятор протокола «Чистый Лист». Много артиллерии.' },
+    { id: 'polis_2', title: 'Мертвый полис «Заря-9»', type: 'polis', reqRadar: 3, reqAct: 3, cleared: false, reward: 650, enemies: 85, desc: 'СЮЖЕТ [АКТ III]: Зачистка периметра перед главным бункером.' },
+    { id: 'citadel', title: 'ЦИТАДЕЛЬ «СВЕРХ-ЯДРА»', type: 'citadel', reqRadar: 3, reqAct: 3, cleared: false, reward: 1000, enemies: 100, desc: 'СЮЖЕТ [ФИНАЛ СЕКТОРА]: Главный командный узел машин.' }
+  ]
+};
+
+// Меняем текст кнопки вылета на базе на открытие Глобальной карты
+var prevMapBaseUI = renderBaseUI;
+renderBaseUI = function() {
+  prevMapBaseUI();
+  var exitBtn = baseUI.querySelector('button[onclick="exitBaseToNextPlanet()"]');
+  if (exitBtn) {
+    exitBtn.innerText = '[ ОТКРЫТЬ КАРТУ СЕКТОРА -> ]';
+    exitBtn.onclick = openSectorMap;
+  }
+};
+
+// Окно Глобальной карты сектора
+var sectorMapOverlay = document.createElement('div');
+sectorMapOverlay.id = 'sector-map-overlay';
+sectorMapOverlay.style.cssText = 'display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(7,10,9,0.96); justify-content:center; align-items:center; z-index:220; padding:18px; box-sizing:border-box;';
+document.getElementById('game-container').appendChild(sectorMapOverlay);
+
+function openSectorMap() {
+  renderSectorMap();
+  sectorMapOverlay.style.display = 'flex';
+}
+
+function closeSectorMap() {
+  sectorMapOverlay.style.display = 'none';
+}
+
+function renderSectorMap() {
+  var kichStatus = sectorState.kichRescued
+    ? '<span style="color:#4ade80;">АГЕНТ КИЧ В ШТАБЕ (Дешифровка активна)</span>'
+    : '<span style="color:#fb923c;">СИГНАЛ БЕДСТВИЯ В ЭФИРЕ (Требуется спасение)</span>';
+
+  var nodesHtml = '';
+  for (var i = 0; i < sectorState.nodes.length; i++) {
+    var n = sectorState.nodes[i];
+    var radarLocked = baseState.radarLevel < n.reqRadar;
+    var actLocked = sectorState.storyAct < n.reqAct;
+    var isStory = n.type.indexOf('story') === 0 || n.type === 'factory' || n.type === 'outpost' || n.type === 'citadel';
+    var borderCol = n.cleared ? '#4ade80' : (isStory ? '#fb923c' : '#38bdf8');
+
+    var statusLabel = '';
+    var btnHtml = '';
+
+    if (radarLocked) {
+      statusLabel = '<span style="color:#a855f7;">[ПОМЕХИ: НУЖЕН РАДАР УР.' + n.reqRadar + ']</span>';
+      btnHtml = '<button disabled style="width:130px; margin:0; text-align:center;">НЕТ СИГНАЛА</button>';
+    } else if (actLocked) {
+      statusLabel = '<span style="color:#6b8e7b;">[ЗАБЛОКИРОВАНО ПО СЮЖЕТУ]</span>';
+      btnHtml = '<button disabled style="width:130px; margin:0; text-align:center;">НЕТ ДОСТУПА</button>';
+    } else {
+      statusLabel = n.cleared ? '<span style="color:#4ade80;">[ЗАЧИЩЕНО]</span>' : '<span style="color:#ef4444;">[АКТИВНО]</span>';
+      btnHtml = '<button onclick="deployToNode(\'' + n.id + '\')" style="width:130px; margin:0; text-align:center; border-color:' + borderCol + ';">' +
+        (n.cleared ? 'ПОВТОРНЫЙ РЕЙД' : 'ВЫСАДКА ТГ-7') + '</button>';
+    }
+
+    nodesHtml +=
+      '<div style="background:#171f1c; border:1px solid ' + (radarLocked ? '#243b31' : borderCol) + '; padding:8px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">' +
+        '<div style="text-align:left;">' +
+          '<div style="font-size:12px; font-weight:bold; color:' + (radarLocked ? '#6b8e7b' : borderCol) + ';">' +
+            (radarLocked ? 'НЕИЗВЕСТНЫЙ СЕКТОР (КВАНТОВЫЙ ШУМ)' : n.title) + ' ' + statusLabel +
+          '</div>' +
+          '<div style="font-size:11px; color:#a8d5ba; margin-top:2px;">' +
+            (radarLocked ? 'Улучшите Радар сектора на Опорной Базе для пеленгации точки.' : n.desc + ' Награда: +' + n.reward + ' т металла.') +
+          '</div>' +
+        '</div>' +
+        btnHtml +
+      '</div>';
+  }
+
+  sectorMapOverlay.innerHTML =
+    '<div style="border:2px solid #38bdf8; background:#111614; padding:18px 22px; width:760px; max-width:96%; max-height:92%; overflow-y:auto;">' +
+      '<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #2d4a3e; padding-bottom:8px; margin-bottom:10px;">' +
+        '<div>' +
+          '<h2 style="color:#38bdf8; margin:0; border:none; padding:0;">ГЛОБАЛЬНАЯ КАРТА СЕКТОРА // АКТ ' + sectorState.storyAct + '</h2>' +
+          '<div style="font-size:11px; margin-top:3px;">Статус разведки: ' + kichStatus + ' | Радар базы: Ур.' + baseState.radarLevel + '</div>' +
+        '</div>' +
+        '<button onclick="closeSectorMap()" style="width:auto; margin:0; padding:6px 14px; border-color:#ef4444; color:#fca5a5;">[ ВЕРНУТЬСЯ НА БАЗУ ]</button>' +
+      '</div>' +
+      '<div style="display:flex; flex-direction:column; gap:7px;">' + nodesHtml + '</div>' +
+    '</div>';
+}
+// ================= ЭТАП 3: ЛОГИКА ВЫЛАЗОК И СПАСЕНИЯ АГЕНТА КИЧ (БЛОК 2) =================
+function deployToNode(nodeId) {
+  var node = null;
+  for (var i = 0; i < sectorState.nodes.length; i++) {
+    if (sectorState.nodes[i].id === nodeId) { node = sectorState.nodes[i]; break; }
+  }
+  if (!node) return;
+
+  sectorState.currentMission = node;
+  closeSectorMap();
+
+  // Запускаем стандартный переход с базы в бой с сохранением улучшений
+  exitBaseToNextPlanet();
+
+  planetTotalEnemies = node.enemies;
+  planetKilledCount = 0;
+  planetSpawnedCount = 0;
+  updatePlanetHUD();
+
+  if (node.type === 'story_kich') {
+    sectorState.defenseTimer = 60 * 60; // 60 секунд обороны капсулы
+    sectorState.podHp = 1500;
+    sectorState.maxPodHp = 1500;
+    mech.x = 425;
+    mech.y = 430;
+    sayOptimist("АГЕНТ КИЧ: «Вижу силуэт ТГ-7! Моя капсула заблокирована в центре полиса! Продержитесь 60 секунд, пока я взламываю люк!»", true);
+  } else if (node.type === 'vein') {
+    for (var w = 0; w < 10; w++) {
+      wrecks.push({
+        x: 120 + Math.random() * (canvas.width - 240),
+        y: 120 + Math.random() * (canvas.height - 240),
+        value: 45,
+        radius: 15
+      });
+    }
+    sayOptimist("Высадка в вольфрамовую жилу завершена! Датчики фиксируют богатые россыпи металла на поверхности.");
+  } else {
+    sayOptimist("Высадка в сектор «" + node.title + "» завершена! Уничтожьте все силы противника.");
+  }
+}
+
+// Логика миссии спасения агента КИЧ и начисления наград за точки интереса
+var stage3UpdateHook = update;
+update = function() {
+  var m = sectorState.currentMission;
+  var active = !inBaseMode && !inMainMenu && !isPaused && !gameOver && !planetCleared;
+
+  if (active && m && m.type === 'story_kich') {
+    sectorState.defenseTimer--;
+    var pct = Math.max(0, Math.ceil((sectorState.defenseTimer / (60 * 60)) * 100));
+    var txt = document.getElementById('planet-percent-text');
+    var fill = document.getElementById('planet-percent-fill');
+    if (txt && fill) {
+      txt.innerText = 'ОБОРОНА КАПСУЛЫ КИЧ: ' + Math.ceil(sectorState.defenseTimer / 60) + ' СЕК | БРОНЯ КАПСУЛЫ: ' + Math.round(sectorState.podHp);
+      fill.style.width = pct + '%';
+      fill.style.background = '#fb923c';
+    }
+
+    // Вражеские снаряды, попадающие в центр (425, 325), бьют по капсуле КИЧ
+    for (var i = projectiles.length - 1; i >= 0; i--) {
+      var p = projectiles[i];
+      if (p.type === 'enemy' && Math.hypot(p.x - 425, p.y - 325) < 35) {
+        sectorState.podHp -= p.damage * 0.4;
+        createParticles(425, 325, '#fb923c', 8);
+        projectiles.splice(i, 1);
+        if (sectorState.podHp <= 0) {
+          sectorState.podHp = 0;
+          gameOver = true;
+          sayOptimist("КАПСУЛА АГЕНТА КИЧ УНИЧТОЖЕНА! Секретные коды доступа потеряны!", true);
+        }
+      }
+    }
+
+    // Постоянный подвоз подкреплений дронов к капсуле
+    if (enemies.length < 5 && sectorState.defenseTimer > 120) {
+      planetSpawnedCount = 0;
+      spawnWave();
+    }
+
+    // Успешное завершение 60-секундной обороны
+    if (sectorState.defenseTimer <= 0 && !gameOver) {
+      planetCleared = true;
+      enemies = [];
+      sectorState.kichRescued = true;
+      if (sectorState.storyAct < 2) sectorState.storyAct = 2;
+            nodeCompleteReward(m);
+      if (typeof stopLaserSound === 'function') stopLaserSound();
+      if (typeof playTone === 'function') playTone(330, 660, 0.6, 'triangle', 0.25);
+      if (typeof victoryBox !== 'undefined') victoryBox.style.display = 'block';
+      sayOptimist("АГЕНТ КИЧ СПАСЕН! «Спасибо, браток! Загружаюсь в шлюз „Перуна“. На базе расшифрую перехваченные частоты заводов!»");
+      return;
+
+    }
+  }
+
+  var wasCleared = planetCleared;
+  stage3UpdateHook();
+
+  // Если зачистили обычную или сюжетную точку на карте — выдаем награду
+  if (!wasCleared && planetCleared && m && m.type !== 'story_kich') {
+    nodeCompleteReward(m);
+  }
+};
+
+function nodeCompleteReward(node) {
+  node.cleared = true;
+  mech.scrap += node.reward;
+  if ((node.type === 'factory' || node.type === 'outpost') && sectorState.storyAct < 3) {
+    sectorState.storyAct = 3;
+  }
+  updateHUD();
+  if (typeof saveGameProgress === 'function') saveGameProgress();
+  var vStats = document.getElementById('victory-stats');
+  if (vStats) {
+    vStats.innerText = 'Точка «' + node.title + '» выполнена! Награда: +' + node.reward + ' т металла | Всего в бункере: ' + mech.scrap + ' т';
+  }
+}
+
+// Отрисовка спасательной капсулы агента КИЧ в центре карты во время миссии спасения
+var stage3DrawHook = draw;
+draw = function() {
+  stage3DrawHook();
+  var m = sectorState.currentMission;
+  if (!inBaseMode && !inMainMenu && m && m.type === 'story_kich') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(425, 325, 28, 0, Math.PI * 2);
+    ctx.fillStyle = '#1e293b';
+    ctx.fill();
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fb923c';
+    ctx.font = 'bold 10px Courier New';
+    ctx.textAlign = 'center';
+    ctx.fillText('КАПСУЛА КИЧ', 425, 290);
+    ctx.restore();
+  }
+};
+
+// Расширяем автосохранение для запоминания прогресса карты и сюжета
+if (typeof saveGameProgress === 'function') {
+  var baseSaveHook = saveGameProgress;
+  saveGameProgress = function() {
+    baseSaveHook();
+    try {
+      var raw = localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        var data = JSON.parse(raw);
+        data.sector = {
+          storyAct: sectorState.storyAct,
+          kichRescued: sectorState.kichRescued,
+          clearedIds: sectorState.nodes.filter(function(n) { return n.cleared; }).map(function(n) { return n.id; })
+        };
+        localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      }
+    } catch (e) {}
+  };
+}
+
+if (typeof loadGameProgress === 'function') {
+  var baseLoadHook = loadGameProgress;
+  loadGameProgress = function() {
+    baseLoadHook();
+    try {
+      var raw = localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        var data = JSON.parse(raw);
+        if (data.sector) {
+          sectorState.storyAct = data.sector.storyAct || 1;
+          sectorState.kichRescued = !!data.sector.kichRescued;
+          var ids = data.sector.clearedIds || [];
+          for (var i = 0; i < sectorState.nodes.length; i++) {
+            sectorState.nodes[i].cleared = ids.indexOf(sectorState.nodes[i].id) !== -1;
+          }
+        }
+      }
+    } catch (e) {}
+  };
+}
+
+// ================= ЭТАП 4: СЮЖЕТНАЯ КАМПАНИЯ, ДИАЛОГИ КИЧ И БОСС «АРХОНТ» (БЛОК 1) =================
+var archonBoss = null;
+var campaignFinished = false;
+
+// Функция реплик агента КИЧ в бортовой журнал
+function sayKich(text) {
+  sayOptimist("[АГЕНТ КИЧ]: " + text, true);
+  if (typeof playTone === 'function') playTone(310, 460, 0.18, 'triangle', 0.12);
+}
+
+
+// Сюжетные брифинги от КИЧ и «Оптимиста» в зависимости от текущего Акта
+function playStoryBriefing() {
+  if (!sectorState.kichRescued) {
+    sayOptimist("Товарищ пилот, в эфире до сих пор бьётся аварийный маяк агента КИЧ! Откройте карту сектора и спасите его!");
+    return;
+  }
+  if (sectorState.storyAct === 2) {
+    sayKich("«Я вскрыл пакеты с орбиты. Машины штампуют „Голиафов“ на Автономном заводе №1. Улучшай Радар базы до 2-го уровня и сноси завод с аванпостом!»");
+  } else if (sectorState.storyAct === 3) {
+    sayKich("«Отличная работа! В логах завода я нашел координаты подземного шлюза в Мертвом полисе „Заря-9“. Нужен Радар 3-го уровня, чтобы пробить глушилки!»");
+  } else if (sectorState.storyAct >= 4) {
+    sayKich("«Коды дешифрованы! В центре Цитадели сидит „Архонт“ — главный координатор протокола „Чистый Лист“. Вбивай сваи покрепче, браток, бой будет жарким!»");
+  }
+}
+
+// Добавляем кнопку связи с агентом КИЧ в интерфейс Опорной Базы
+var prevStage4BaseUI = renderBaseUI;
+renderBaseUI = function() {
+  prevStage4BaseUI();
+  if (!inBaseMode) return;
+  var bottomRow = baseUI.lastElementChild;
+  if (bottomRow && !bottomRow.querySelector('#btn-kich-talk')) {
+    var talkBtn = document.createElement('button');
+    talkBtn.id = 'btn-kich-talk';
+    talkBtn.innerText = '[ КАНАЛ СВЯЗИ: АГЕНТ КИЧ ]';
+    talkBtn.style.cssText = 'margin:0; text-align:center; padding:6px; font-size:11px; border-color:#fb923c; color:#fb923c;';
+    talkBtn.onclick = playStoryBriefing;
+    bottomRow.insertBefore(talkBtn, bottomRow.firstChild);
+  }
+};
+
+// Перевод сюжета в Акт IV при зачистке Мертвого полиса «Заря-9»
+var prevStage4Reward = nodeCompleteReward;
+nodeCompleteReward = function(node) {
+  prevStage4Reward(node);
+  if (node.id === 'polis_2' && sectorState.storyAct < 4) {
+    sectorState.storyAct = 4;
+    if (typeof saveGameProgress === 'function') saveGameProgress();
+    setTimeout(function() {
+      sayKich("«Шлюз открыт! Цитадель „Сверх-Ядра“ на радаре! Возвращайся на базу, забей бункер металлом под завязку — и идем добивать „Архонта“!»");
+    }, 600);
+  }
+};
+// ================= ЭТАП 4: БОСС «АРХОНТ» И РАЗВЯЗКА КАМПАНИИ (БЛОК 2) =================
+var prevStage4Deploy = deployToNode;
+deployToNode = function(nodeId) {
+  archonBoss = null;
+  prevStage4Deploy(nodeId);
+
+  if (nodeId === 'citadel') {
+    // В Цитадели вместо обычной толпы выходит финальный босс «АРХОНТ»
+    enemies = [];
+    planetTotalEnemies = 1;
+    planetKilledCount = 0;
+    planetSpawnedCount = 1;
+
+    archonBoss = {
+      x: 425,
+      y: 130,
+      radius: 38,
+      hp: 3500,
+      maxHp: 3500,
+      shieldHp: 1500,
+      maxShieldHp: 1500,
+      speed: 0.35,
+      type: 'archon',
+      scrapValue: 1000,
+      fireTimer: 0,
+      summonTimer: 0,
+      enraged: false
+    };
+    enemies.push(archonBoss);
+    updatePlanetHUD();
+
+    sayKich("«ВНИМАНИЕ! Это „АРХОНТ“! У него многослойный плазменный купол — жги его лазером „Выжиг“ и бей из „Громобоя“!»");
+  }
+};
+
+// Логика атак и фаз финального босса «Архонт»
+var stage4UpdateHook = update;
+update = function() {
+  var active = !inBaseMode && !inMainMenu && !isPaused && !gameOver && !planetCleared;
+
+  if (active && archonBoss && enemies.indexOf(archonBoss) !== -1) {
+    var b = archonBoss;
+    var txt = document.getElementById('planet-percent-text');
+    var fill = document.getElementById('planet-percent-fill');
+    if (txt && fill) {
+      var totalPct = Math.ceil(((b.hp + b.shieldHp) / (b.maxHp + b.maxShieldHp)) * 100);
+      txt.innerText = 'БОСС «АРХОНТ» | ЩИТ: ' + Math.round(b.shieldHp) + ' | БРОНЯ: ' + Math.round(b.hp);
+      fill.style.width = totalPct + '%';
+      fill.style.background = b.shieldHp > 0 ? '#38bdf8' : '#ef4444';
+    }
+
+    // Вторая фаза (Ярость) при падении брони ниже 50%
+    if (!b.enraged && b.hp < b.maxHp * 0.5) {
+      b.enraged = true;
+      b.speed = 0.65;
+      b.shieldHp = 800;
+      sayOptimist("КРИТИЧЕСКИЙ ИМПУЛЬС! «Архонт» перешел в режим ярости и перезапустил резервный щит!", true);
+      if (typeof playTone === 'function') playTone(120, 520, 0.5, 'sawtooth', 0.25);
+    }
+
+    // Веерный залп плазмы по «Перуну»
+    b.fireTimer++;
+    var fireRate = b.enraged ? 75 : 110;
+    if (b.fireTimer >= fireRate) {
+      b.fireTimer = 0;
+      var baseAng = Math.atan2(mech.y - b.y, mech.x - b.x);
+      var spread = b.enraged ? [-0.35, -0.17, 0, 0.17, 0.35] : [-0.22, 0, 0.22];
+      for (var s = 0; s < spread.length; s++) {
+        projectiles.push({
+          x: b.x, y: b.y,
+          vx: Math.cos(baseAng + spread[s]) * 4.8,
+          vy: Math.sin(baseAng + spread[s]) * 4.8,
+          type: 'enemy',
+          damage: 65
+        });
+      }
+    }
+
+    // Вызов дронов-камикадзе «Оса» на подмогу
+    b.summonTimer++;
+    if (b.summonTimer >= 360 && enemies.length < 5) {
+      b.summonTimer = 0;
+      for (var k = 0; k < 2; k++) {
+        enemies.push({
+          x: b.x + (k === 0 ? -70 : 70),
+          y: b.y + 20,
+          radius: 10, hp: 75, maxHp: 75,
+          speed: 1.95, type: 'kamikaze',
+          scrapValue: 20, fireTimer: 0
+        });
+      }
+    }
+
+    // Поглощение урона щитом «Архонта»
+    if (b.shieldHp > 0 && b.hp < b.maxHp) {
+      var lost = b.maxHp - b.hp;
+      b.hp = b.maxHp;
+      b.shieldHp = Math.max(0, b.shieldHp - lost);
+      createParticles(b.x, b.y, '#38bdf8', 8);
+    }
+  }
+
+  var wasCleared4 = planetCleared;
+  stage4UpdateHook();
+
+  // Победа над «Архонтом» — Финал часовой кампании!
+  if (!wasCleared4 && planetCleared && archonBoss) {
+    archonBoss = null;
+    campaignFinished = true;
+    var vTitle = victoryBox.querySelector('h2');
+    var vText = victoryBox.querySelector('p');
+    if (vTitle) vTitle.innerText = 'КАМПАНИЯ ПРОЙДЕНА: «АРХОНТ» ПОВЕРЖЕН!';
+    if (vText) {
+      vText.innerHTML = 'Протокол «Чистый Лист» навсегда стерт из сети! Вы, <b>ИИ «Оптимист»</b> и <b>агент КИЧ</b> отстояли Седьмой Сектор СОК!';
+    }
+    sayKich("«МЫ СДЕЛАЛИ ЭТО! Сигнал „Архонта“ погас по всей планете! Снимаю шляпу перед пилотом ТГ-7 „Перун“!»");
+  }
+};
+
+// Отрисовка гигантского корпуса, башен и купола босса «Архонт»
+var stage4DrawHook = draw;
+draw = function() {
+  stage4DrawHook();
+  if (!archonBoss || enemies.indexOf(archonBoss) === -1 || inBaseMode || inMainMenu) return;
+
+  var b = archonBoss;
+  ctx.save();
+  ctx.translate(b.x, b.y);
+
+  // Внешний бронированный контур «Архонта»
+  ctx.fillStyle = b.enraged ? '#7f1d1d' : '#1e293b';
+  ctx.strokeStyle = b.enraged ? '#f87171' : '#fb923c';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Светящееся реакторное ядро в центре
+  ctx.fillStyle = b.enraged ? '#ef4444' : '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(0, 0, 14, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Энергощит босса
+  if (b.shieldHp > 0) {
+    ctx.beginPath();
+    ctx.arc(0, 0, b.radius + 10, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+};
+
+// ================= ПАТЧ ИСПРАВЛЕНИЯ HP «ГОЛИАФА» И СЧЕТЧИКА КАМИКАДЗЕ =================
+// 1. Привязываем сохраненное HP щита к самому объекту врага, а не к его номеру в списке
+var fixShieldUpdateHook = update;
+update = function() {
+  for (var i = 0; i < enemies.length; i++) {
+    enemies[i]._savedHpBeforeTick = enemies[i].hp;
+  }
+
+  fixShieldUpdateHook();
+
+  // Восстанавливаем честное HP «Голиафу» (без подмены от соседних врагов при сдвиге массива)
+  for (var i = 0; i < enemies.length; i++) {
+    var en = enemies[i];
+    if (en.type === 'goliath' && en._savedHpBeforeTick !== undefined && en.hp > en._savedHpBeforeTick) {
+      en.hp = en._savedHpBeforeTick;
+    }
+    if (en.hp > en.maxHp) {
+      en.hp = en.maxHp;
+    }
+  }
+
+  // 2. Защита от «пустой карты»: если все враги заспавнены, а на поле никого нет — засчитываем полную зачистку
+  var active = !inBaseMode && !inMainMenu && !isPaused && !gameOver && !planetCleared;
+  if (active && typeof planetSpawnedCount !== 'undefined' && typeof planetTotalEnemies !== 'undefined') {
+    var m = (typeof sectorState !== 'undefined') ? sectorState.currentMission : null;
+    var isKichMission = m && m.type === 'story_kich';
+    if (!isKichMission && planetSpawnedCount >= planetTotalEnemies && enemies.length === 0) {
+      planetKilledCount = planetTotalEnemies;
+      if (typeof updatePlanetHUD === 'function') updatePlanetHUD();
+      planetCleared = true;
+      if (typeof stopLaserSound === 'function') stopLaserSound();
+      if (typeof playTone === 'function') playTone(330, 660, 0.6, 'triangle', 0.25);
+      if (m && typeof nodeCompleteReward === 'function') nodeCompleteReward(m);
+      if (typeof victoryBox !== 'undefined') victoryBox.style.display = 'block';
+      sayOptimist("СЕКТОР ПОЛНОСТЬЮ ЗАЧИЩЕН! Все силы противника (включая камикадзе) уничтожены!");
+    }
+  }
+};
+
+// ================= ПАТЧ СОХРАНЕНИЯ ПРОГРЕССА МИССИЙ И СЮЖЕТА =================
+function forceSaveSectorData() {
+  try {
+    var raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return;
+    var data = JSON.parse(raw);
+    data.sector = {
+      storyAct: sectorState.storyAct,
+      kichRescued: sectorState.kichRescued,
+      clearedIds: sectorState.nodes.filter(function(n) { return n.cleared; }).map(function(n) { return n.id; })
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  } catch (e) {}
+}
+
+// Гарантируем сохранение миссии сразу после её выполнения и при каждом автосохранении
+if (typeof nodeCompleteReward === 'function') {
+  var fixRewardSaveHook = nodeCompleteReward;
+  nodeCompleteReward = function(node) {
+    fixRewardSaveHook(node);
+    forceSaveSectorData();
+  };
+}
+
+if (typeof saveGameProgress === 'function') {
+  var fixFullSaveHook = saveGameProgress;
+  saveGameProgress = function() {
+    fixFullSaveHook();
+    forceSaveSectorData();
+  };
+}
+
+// Восстанавливаем пройденные миссии при загрузке сохранения и при открытии карты сектора
+if (typeof loadGameProgress === 'function') {
+  var fixFullLoadHook = loadGameProgress;
+  loadGameProgress = function() {
+    fixFullLoadHook();
+    try {
+      var raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (data.sector) {
+        sectorState.storyAct = data.sector.storyAct || 1;
+        sectorState.kichRescued = !!data.sector.kichRescued;
+        var ids = data.sector.clearedIds || [];
+        for (var i = 0; i < sectorState.nodes.length; i++) {
+          sectorState.nodes[i].cleared = ids.indexOf(sectorState.nodes[i].id) !== -1;
+        }
+      }
+      if (typeof renderSectorMap === 'function') renderSectorMap();
+    } catch (e) {}
+  };
+}
+
+// ================= ПОЛИРОВКА: ЦЕПОЧКА МИССИЙ, ФРАЗЫ ПОБЕДЫ И ФОРМЫ ВРАГОВ (БЛОК 1) =================
+
+// 1. Строгая разблокировка миссий по цепочке (нельзя перепрыгнуть, даже прокачав радар)
+renderSectorMap = function() {
+  var kichStatus = sectorState.kichRescued
+    ? '<span style="color:#4ade80;">АГЕНТ КИЧ В ШТАБЕ (Дешифровка активна)</span>'
+    : '<span style="color:#fb923c;">СИГНАЛ БЕДСТВИЯ В ЭФИРЕ (Требуется спасение)</span>';
+
+  var nodesHtml = '';
+  for (var i = 0; i < sectorState.nodes.length; i++) {
+    var n = sectorState.nodes[i];
+    var prevNotCleared = (i > 0 && !sectorState.nodes[i - 1].cleared);
+    var radarLocked = baseState.radarLevel < n.reqRadar;
+    var actLocked = sectorState.storyAct < n.reqAct;
+    var isStory = n.type.indexOf('story') === 0 || n.type === 'factory' || n.type === 'outpost' || n.type === 'citadel';
+    var borderCol = n.cleared ? '#4ade80' : (isStory ? '#fb923c' : '#38bdf8');
+
+    var statusLabel = '';
+    var btnHtml = '';
+
+    if (prevNotCleared) {
+      statusLabel = '<span style="color:#6b8e7b;">[ЗАБЛОКИРОВАНО: ПРОЙДИТЕ ПРЕДЫДУЩИЙ СЕКТОР]</span>';
+      btnHtml = '<button disabled style="width:140px; margin:0; text-align:center;">НЕТ МАРШРУТА</button>';
+    } else if (radarLocked) {
+      statusLabel = '<span style="color:#a855f7;">[ПОМЕХИ: НУЖЕН РАДАР УР.' + n.reqRadar + ']</span>';
+      btnHtml = '<button disabled style="width:140px; margin:0; text-align:center;">СЛАБЫЙ СИГНАЛ</button>';
+    } else if (actLocked) {
+      statusLabel = '<span style="color:#6b8e7b;">[ЗАКРЫТО ПО СЮЖЕТУ]</span>';
+      btnHtml = '<button disabled style="width:140px; margin:0; text-align:center;">НЕТ ДОСТУПА</button>';
+    } else {
+      statusLabel = n.cleared ? '<span style="color:#4ade80;">[ЗАЧИЩЕНО]</span>' : '<span style="color:#ef4444;">[ДОСТУПНО]</span>';
+      btnHtml = '<button onclick="deployToNode(\'' + n.id + '\')" style="width:140px; margin:0; text-align:center; border-color:' + borderCol + ';">' +
+        (n.cleared ? 'ПОВТОРНЫЙ РЕЙД' : 'ВЫСАДКА ТГ-7') + '</button>';
+    }
+
+    var hiddenTitle = (prevNotCleared || radarLocked) ? 'ЗАСЕКРЕЧЕННЫЙ СЕКТОР №' + (i + 1) : n.title;
+    var hiddenDesc = prevNotCleared
+      ? 'Сначала завершите операцию в предыдущей точке цепочки.'
+      : (radarLocked ? 'Улучшите Радар сектора на Опорной Базе до Уровня ' + n.reqRadar + '.' : n.desc + ' Награда: +' + n.reward + ' т металла.');
+
+    nodesHtml +=
+      '<div style="background:#171f1c; border:1px solid ' + ((prevNotCleared || radarLocked) ? '#243b31' : borderCol) + '; padding:8px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">' +
+        '<div style="text-align:left;">' +
+          '<div style="font-size:12px; font-weight:bold; color:' + ((prevNotCleared || radarLocked) ? '#6b8e7b' : borderCol) + ';">' +
+            hiddenTitle + ' ' + statusLabel +
+          '</div>' +
+          '<div style="font-size:11px; color:#a8d5ba; margin-top:2px;">' + hiddenDesc + '</div>' +
+        '</div>' +
+        btnHtml +
+      '</div>';
+  }
+
+  sectorMapOverlay.innerHTML =
+    '<div style="border:2px solid #38bdf8; background:#111614; padding:18px 22px; width:760px; max-width:96%; max-height:92%; overflow-y:auto;">' +
+      '<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #2d4a3e; padding-bottom:8px; margin-bottom:10px;">' +
+        '<div>' +
+          '<h2 style="color:#38bdf8; margin:0; border:none; padding:0;">ГЛОБАЛЬНАЯ КАРТА СЕКТОРА // АКТ ' + sectorState.storyAct + '</h2>' +
+          '<div style="font-size:11px; margin-top:3px;">Статус разведки: ' + kichStatus + ' | Радар базы: Ур.' + baseState.radarLevel + '</div>' +
+        '</div>' +
+        '<button onclick="closeSectorMap()" style="width:auto; margin:0; padding:6px 14px; border-color:#ef4444; color:#fca5a5;">[ ВЕРНУТЬСЯ НА БАЗУ ]</button>' +
+      '</div>' +
+      '<div style="display:flex; flex-direction:column; gap:7px;">' + nodesHtml + '</div>' +
+    '</div>';
+};
+
+// 2. Уникальные реплики «Оптимиста» и агента КИЧ после победы в каждой конкретной миссии
+var customVictoryMessages = {
+  vein_1: "Вольфрамовая жила «Восток» зачищена! Клешни «Жерла-3» собрали отличную партию руды — открыт маршрут к полису «Север-4»!",
+  polis_1: "Руины полиса «Север-4» свободны от машин! В эфире прорезался слабый сигнал бедствия — пора выручать агента КИЧ!",
+  kich_sos: "АГЕНТ КИЧ СПАСЕН! «Спасибо, браток! Загружаюсь в шлюз „Перуна“. На базе расшифрую перехваченные частоты заводов!»",
+  factory_1: "Автономный завод дронов №1 превращен в груду металлолома! Сборка вражеских «Голиафов» в этом квадрате остановлена!",
+  vein_2: "Каньон редких сплавов под контролем СОК! Редкий титан загружен в трюм, на радаре уже виден вражеский аванпост связи!",
+  outpost_1: "Аванпост связи уничтожен! Глушилки протокола «Чистый Лист» отключены — теперь мы видим дорогу к Мертвому полису «Заря-9»!",
+  polis_2: "Периметр полиса «Заря-9» зачищен! Подземный шлюз в Цитадель «Сверх-Ядра» открыт — готовимся к финальному штурму!",
+  citadel: "ПОБЕДА! «Архонт» уничтожен, протокол «Чистый Лист» стерт навсегда! Седьмой сектор полностью освобожден!"
+};
+
+var prevUniqueMsgReward = nodeCompleteReward;
+nodeCompleteReward = function(node) {
+  prevUniqueMsgReward(node);
+  setTimeout(function() {
+    if (customVictoryMessages[node.id]) {
+      sayOptimist(customVictoryMessages[node.id]);
+    } else {
+      sayOptimist("Операция в точке «" + node.title + "» успешно завершена! Возвращаемся на Опорную Базу СОК.");
+    }
+  }, 80);
+};
+// ================= ПОЛИРОВКА: УНИКАЛЬНЫЕ ФОРМЫ КОРПУСОВ ВРАГОВ (БЛОК 2) =================
+var customShapesDrawHook = draw;
+draw = function() {
+  customShapesDrawHook();
+  if ((typeof inMainMenu !== 'undefined' && inMainMenu)) return;
+
+  ctx.save();
+  for (var i = 0; i < enemies.length; i++) {
+    var en = enemies[i];
+    var ang = Math.atan2(mech.y - en.y, mech.x - en.x);
+
+    // Перекрываем базовый серый/красный круг бетонным цветом и рисуем уникальный силуэт
+    ctx.save();
+    ctx.translate(en.x, en.y);
+
+    // Маскируем стандартный круг под фон земли
+    ctx.beginPath();
+    ctx.arc(0, 0, en.radius + 1, 0, Math.PI * 2);
+    ctx.fillStyle = '#262928';
+    ctx.fill();
+
+    ctx.rotate(ang);
+
+    if (en.type === 'drone') {
+      // ДРОН-РАЗВЕДЧИК: Острый треугольный перехватчик
+      ctx.beginPath();
+      ctx.moveTo(en.radius + 3, 0);
+      ctx.lineTo(-en.radius, -en.radius * 0.85);
+      ctx.lineTo(-en.radius * 0.5, 0);
+      ctx.lineTo(-en.radius, en.radius * 0.85);
+      ctx.closePath();
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.strokeStyle = '#fca5a5';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+    } else if (en.type === 'kamikaze') {
+      // КАМИКАДЗЕ «ОСА»: Узкий стремительный ромб-игла
+      ctx.beginPath();
+      ctx.moveTo(en.radius + 5, 0);
+      ctx.lineTo(0, -en.radius * 0.65);
+      ctx.lineTo(-en.radius - 3, 0);
+      ctx.lineTo(0, en.radius * 0.65);
+      ctx.closePath();
+      ctx.fillStyle = '#f97316';
+      ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+    } else if (en.type === 'tank') {
+      // ТЯЖЕЛЫЙ ТАНК: Прямоугольный гусеничный корпус + башня со стволом
+      ctx.fillStyle = '#7f1d1d';
+      ctx.strokeStyle = '#f87171';
+      ctx.lineWidth = 2;
+      ctx.fillRect(-en.radius, -en.radius * 0.8, en.radius * 2, en.radius * 1.6);
+      ctx.strokeRect(-en.radius, -en.radius * 0.8, en.radius * 2, en.radius * 1.6);
+      // Башня и орудие
+      ctx.fillStyle = '#991b1b';
+      ctx.fillRect(-7, -7, 14, 14);
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillRect(5, -2, en.radius + 4, 4);
+
+    } else if (en.type === 'artillery') {
+      // РАКЕТНАЯ УСТАНОВКА «ШКВАЛ»: Шестиугольник с ракетными шахтами
+      ctx.beginPath();
+      for (var s = 0; s < 6; s++) {
+        var a = (Math.PI / 3) * s;
+        var px = Math.cos(a) * (en.radius + 2);
+        var py = Math.sin(a) * (en.radius + 2);
+        if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#581c87';
+      ctx.fill();
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 4 пусковые точки
+      ctx.fillStyle = '#f0abfc';
+      ctx.fillRect(-5, -5, 4, 4); ctx.fillRect(2, -5, 4, 4);
+      ctx.fillRect(-5, 2, 4, 4); ctx.fillRect(2, 2, 4, 4);
+
+    } else if (en.type === 'goliath') {
+      // ШАГОХОД «ГОЛИАФ»: Тяжелый восьмиугольный мех с наплечниками и спаренными пушками
+      ctx.beginPath();
+      for (var o = 0; o < 8; o++) {
+        var oa = (Math.PI / 4) * o + Math.PI / 8;
+        var ox = Math.cos(oa) * (en.radius + 2);
+        var oy = Math.sin(oa) * (en.radius + 2);
+        if (o === 0) ctx.moveTo(ox, oy); else ctx.lineTo(ox, oy);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#1e293b';
+      ctx.fill();
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      // Спаренные орудия «Голиафа»
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(8, -11, 18, 5);
+      ctx.fillRect(8, 6, 18, 5);
+      // Реактор по центру
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill();
+
+    } else if (en.type === 'archon') {
+      // БОСС «АРХОНТ»: Восьмиконечная звезда-цитадель с вращающимися лезвиями
+      ctx.rotate(Date.now() * 0.0015);
+      ctx.beginPath();
+      for (var k = 0; k < 16; k++) {
+        var ka = (Math.PI / 8) * k;
+        var kr = (k % 2 === 0) ? (en.radius + 8) : (en.radius - 6);
+        var kx = Math.cos(ka) * kr;
+        var ky = Math.sin(ka) * kr;
+        if (k === 0) ctx.moveTo(kx, ky); else ctx.lineTo(kx, ky);
+      }
+      ctx.closePath();
+      ctx.fillStyle = en.enraged ? '#7f1d1d' : '#0f172a';
+      ctx.fill();
+      ctx.strokeStyle = en.enraged ? '#ef4444' : '#fb923c';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.fill();
+    }
+
+    ctx.restore();
+  }
+  ctx.restore();
+};
+
+// ================= ЖЕЛЕЗНОЕ СОХРАНЕНИЕ МИССИЙ И СЮЖЕТА (V2) =================
+var SECTOR_SAVE_KEY = 'perun_sector_progress_v2';
+
+function saveSectorOnly() {
+  try {
+    if (typeof sectorState === 'undefined') return;
+    var payload = {
+      storyAct: sectorState.storyAct,
+      kichRescued: sectorState.kichRescued,
+      clearedIds: sectorState.nodes.filter(function(n) { return n.cleared; }).map(function(n) { return n.id; })
+    };
+    localStorage.setItem(SECTOR_SAVE_KEY, JSON.stringify(payload));
+  } catch (e) {}
+}
+
+function loadSectorOnly() {
+  try {
+    if (typeof sectorState === 'undefined') return;
+    var raw = localStorage.getItem(SECTOR_SAVE_KEY);
+    if (!raw) return;
+    var payload = JSON.parse(raw);
+    sectorState.storyAct = payload.storyAct || 1;
+    sectorState.kichRescued = !!payload.kichRescued;
+    var ids = payload.clearedIds || [];
+    for (var i = 0; i < sectorState.nodes.length; i++) {
+      sectorState.nodes[i].cleared = ids.indexOf(sectorState.nodes[i].id) !== -1;
+    }
+  } catch (e) {}
+}
+
+// 1. Сохраняем миссию сразу в момент победы (ещё до нажатия кнопки возврата на базу)
+var v2RewardHook = nodeCompleteReward;
+nodeCompleteReward = function(node) {
+  v2RewardHook(node);
+  saveSectorOnly();
+  if (typeof saveGameProgress === 'function') saveGameProgress();
+};
+
+// 2. Подгружаем миссии при загрузке сохранения, при входе на базу и при открытии карты
+var v2LoadHook = loadGameProgress;
+loadGameProgress = function() {
+  v2LoadHook();
+  loadSectorOnly();
+  if (typeof renderBaseUI === 'function') renderBaseUI();
+};
+
+var v2OpenMapHook = openSectorMap;
+openSectorMap = function() {
+  loadSectorOnly();
+  v2OpenMapHook();
+};
+
+// 3. При старте новой игры с нуля из Главного меню — очищаем старый прогресс миссий
+var v2StartBattleHook = startBattle;
+startBattle = function() {
+  if (typeof inMainMenu !== 'undefined' && inMainMenu) {
+    try {
+      localStorage.removeItem(SECTOR_SAVE_KEY);
+      localStorage.removeItem(SAVE_KEY);
+    } catch (e) {}
+    if (typeof sectorState !== 'undefined') {
+      sectorState.storyAct = 1;
+      sectorState.kichRescued = false;
+      for (var i = 0; i < sectorState.nodes.length; i++) {
+        sectorState.nodes[i].cleared = false;
+      }
+    }
+  }
+  v2StartBattleHook();
+};
+
+// ================= ПАТЧ БАЛАНСА: РЕМ-БОТ ПО ЦЕЛЯМ И УДОРОЖАНИЕ УЛУЧШЕНИЙ =================
+
+// 1. Новые цены улучшений «Перуна» в «Кузне» (250 -> 450 -> 700 -> 1000 т)
+if (typeof getUpgradeCost === 'function') {
+  getUpgradeCost = function(key) {
+    var lvl = upgrades[key];
+    return 250 + (lvl - 1) * 200 + (lvl > 2 ? (lvl - 2) * 50 : 0);
+  };
+}
+
+// 2. Новые цены стен (300 -> 600 -> 1000 -> 1500 т) и Рем-Бота (350 -> 650 -> 1400 т)
+function getWallUpgradeCost() {
+  if (baseState.wallLevel === 0) return 300;
+  if (baseState.wallLevel === 1) return 600;
+  if (baseState.wallLevel === 2) return 1000;
+  return 1500;
+}
+
+function getAutoRepairCost() {
+  if (baseState.autoRepairLevel === 0) return 350;
+  if (baseState.autoRepairLevel === 1) return 650;
+  return 1400;
+}
+
+if (typeof upgradeBaseWalls === 'function') {
+  upgradeBaseWalls = function() {
+    var cost = getWallUpgradeCost();
+    if (baseState.wallLevel >= 4 || mech.scrap < cost) return;
+    mech.scrap -= cost;
+    baseState.wallLevel++;
+    buildBaseWalls();
+    if (typeof playTone === 'function') playTone(180, 360, 0.35, 'square', 0.22);
+    sayOptimist("Периметр укреплен! Возведены защитные стены уровня " + baseState.wallLevel + ".");
+    if (typeof saveGameProgress === 'function') saveGameProgress();
+    renderBaseUI();
+    updateHUD();
+  };
+}
+
+if (typeof upgradeAutoRepair === 'function') {
+  upgradeAutoRepair = function() {
+    var cost = getAutoRepairCost();
+    if (baseState.autoRepairLevel >= 3 || mech.scrap < cost) return;
+    mech.scrap -= cost;
+    baseState.autoRepairLevel++;
+    if (typeof playTone === 'function') playTone(320, 640, 0.3, 'triangle', 0.2);
+    var modeTxt = baseState.autoRepairLevel === 3 ? "всех секций одновременно" : ("до " + baseState.autoRepairLevel + " секций за цикл");
+    sayOptimist("Авточинитор «Рем-Бот» (Ур." + baseState.autoRepairLevel + ") модернизирован! Режим работы: ремонт " + modeTxt + ".");
+    if (typeof saveGameProgress === 'function') saveGameProgress();
+    renderBaseUI();
+    updateHUD();
+  };
+}
+
+// 3. Новые цены постройки и прокачки турелей (Лазер: 320т, Рельса: 480т, Апгрейд: 350 * Ур.)
+if (typeof buildTurret === 'function') {
+  buildTurret = function(idx, type) {
+    var cost = type === 'laser' ? 320 : 480;
+    if (mech.scrap < cost) return;
+    mech.scrap -= cost;
+    baseState.turrets[idx].type = type;
+    baseState.turrets[idx].level = 1;
+    if (typeof playTone === 'function') playTone(300, 600, 0.25, 'square', 0.2);
+    sayOptimist("Автоматическая турель возведена на опорной площадке №" + (idx + 1) + "!");
+    if (typeof saveGameProgress === 'function') saveGameProgress();
+    renderBaseUI();
+    updateHUD();
+  };
+}
+
+if (typeof upgradeTurret === 'function') {
+  upgradeTurret = function(idx) {
+    var t = baseState.turrets[idx];
+    var cost = 350 * t.level;
+    if (!t.type || t.level >= 4 || mech.scrap < cost) return;
+    mech.scrap -= cost;
+    t.level++;
+    if (typeof playTone === 'function') playTone(350, 700, 0.25, 'triangle', 0.2);
+    sayOptimist("Турель №" + (idx + 1) + " модернизирована до уровня " + t.level + "!");
+    if (typeof saveGameProgress === 'function') saveGameProgress();
+    renderBaseUI();
+    updateHUD();
+  };
+}
+
+// 4. Обновляем подписи цен в нижней панели базы
+var balanceBaseUIHook = renderBaseUI;
+renderBaseUI = function() {
+  balanceBaseUIHook();
+  if (!inBaseMode) return;
+
+  var html = baseUI.innerHTML;
+  // Подменяем отображаемые цены турелей
+  html = html.replace(/Лазер «Выжиг-М» \(\d+т\)/g, 'Лазер «Выжиг-М» (320т)');
+  html = html.replace(/Рельса «Громобой» \(\d+т\)/g, 'Рельса «Громобой» (480т)');
+
+  for (var i = 0; i < baseState.turrets.length; i++) {
+    var t = baseState.turrets[i];
+    if (t.type && t.level < 4) {
+      var oldCost = 140 * t.level;
+      var newCost = 350 * t.level;
+      html = html.replace('Улучшить (' + oldCost + 'т)', 'Улучшить (' + newCost + 'т)');
+    }
+  }
+
+  // Подменяем отображаемые цены стен и Рем-Бота
+  var oldWallCost = 150 + baseState.wallLevel * 120;
+  var newWallCost = getWallUpgradeCost();
+  html = html.replace('(' + oldWallCost + 'т)', '(' + newWallCost + 'т)');
+
+  var oldRepCost = 180 + baseState.autoRepairLevel * 140;
+  var newRepCost = getAutoRepairCost();
+  html = html.replace('(' + oldRepCost + 'т)', '(' + newRepCost + 'т)');
+
+  baseUI.innerHTML = html;
+};
+
+// 5. Ограничение целей Рем-Бота без обнуления уровня (Ур.1 = 1 стена, Ур.2 = 2, Ур.3 = все)
+var balanceRepairTick = 0;
+var balanceUpdateHook = update;
+update = function() {
+  var savedRepLvl = baseState.autoRepairLevel;
+  // Замораживаем внутренний таймер старого авторемонта, не трогая сам уровень
+  if (typeof autoRepairTick !== 'undefined') autoRepairTick = 0;
+
+  balanceUpdateHook();
+
+  if (inBaseMode && savedRepLvl > 0 && !gameOver && (typeof isPaused === 'undefined' || !isPaused)) {
+    balanceRepairTick++;
+    if (balanceRepairTick >= 60) {
+      balanceRepairTick = 0;
+      var maxTargets = savedRepLvl === 3 ? 99 : savedRepLvl;
+      var healAmount = 50 * savedRepLvl;
+      var scrapCost = Math.max(2, 5 - savedRepLvl);
+
+      var damagedWalls = baseState.walls.filter(function(w) { return w.hp < w.maxHp; });
+      damagedWalls.sort(function(a, b) { return (a.hp / a.maxHp) - (b.hp / b.maxHp); });
+
+      var repairedCount = 0;
+      for (var i = 0; i < damagedWalls.length && repairedCount < maxTargets; i++) {
+        var wall = damagedWalls[i];
+        if (mech.scrap >= scrapCost) {
+          wall.hp = Math.min(wall.maxHp, wall.hp + healAmount);
+          mech.scrap -= scrapCost;
+          repairedCount++;
+          repairBeams.push({
+            x1: 425, y1: 325,
+            x2: wall.x + wall.w / 2, y2: wall.y + wall.h / 2,
+            timer: 18
+          });
+          updateHUD();
+        }
+      }
+    }
+  }
+};
+
+  balanceUpdateHook();
+
+  if (inBaseMode && savedRepLvl > 0) {
+    baseState.autoRepairLevel = savedRepLvl;
+    if (!gameOver && (typeof isPaused === 'undefined' || !isPaused)) {
+      balanceRepairTick++;
+      if (balanceRepairTick >= 60) {
+        balanceRepairTick = 0;
+        var maxTargets = savedRepLvl === 3 ? 99 : savedRepLvl; // 1 цель на Ур.1, 2 на Ур.2, все на Ур.3
+        var healAmount = 50 * savedRepLvl;
+        var scrapCost = Math.max(2, 5 - savedRepLvl);
+
+        // Собираем только поврежденные стены и сортируем от самой разбитой к более целой
+        var damagedWalls = baseState.walls.filter(function(w) { return w.hp < w.maxHp; });
+        damagedWalls.sort(function(a, b) { return (a.hp / a.maxHp) - (b.hp / b.maxHp); });
+
+        var repairedCount = 0;
+        for (var i = 0; i < damagedWalls.length && repairedCount < maxTargets; i++) {
+          var wall = damagedWalls[i];
+          if (mech.scrap >= scrapCost) {
+            wall.hp = Math.min(wall.maxHp, wall.hp + healAmount);
+            mech.scrap -= scrapCost;
+            repairedCount++;
+            repairBeams.push({
+              x1: 425, y1: 325,
+              x2: wall.x + wall.w / 2, y2: wall.y + wall.h / 2,
+              timer: 18
+            });
+            updateHUD();
+         }
+       }
+     }
+   }
+ };
+
+// ================= ПАТЧ: БЫСТРЫЕ КАМИКАДЗЕ И УСИЛЕННЫЙ БОСС «АРХОНТ» =================
+
+// 1. Усиливаем параметры «Архонта» при высадке в Цитадель
+if (typeof deployToNode === 'function') {
+  var bossBuffDeployHook = deployToNode;
+  deployToNode = function(nodeId) {
+    bossBuffDeployHook(nodeId);
+    if (nodeId === 'citadel' && typeof archonBoss !== 'undefined' && archonBoss) {
+      archonBoss.hp = 9500;
+      archonBoss.maxHp = 9500;
+      archonBoss.shieldHp = 4500;
+      archonBoss.maxShieldHp = 4500;
+      archonBoss._buffedEnrageApplied = false;
+      if (typeof updatePlanetHUD === 'function') updatePlanetHUD();
+    }
+  };
+}
+
+// 2. Убираем замедление камикадзе вблизи и ускоряем спавн дронов у «Архонта»
+var bossAndKamikazeHook = update;
+update = function() {
+  bossAndKamikazeHook();
+
+  var active = !inBaseMode && !inMainMenu && !isPaused && !gameOver && !planetCleared;
+  if (!active) return;
+
+  // Компенсируем торможение камикадзе «Оса» на дистанции ближе 140 пикселей
+  for (var i = 0; i < enemies.length; i++) {
+    var en = enemies[i];
+    if (en.type === 'kamikaze') {
+      var dist = Math.hypot(mech.x - en.x, mech.y - en.y);
+      if (dist < 140 && dist > 1) {
+        var ang = Math.atan2(mech.y - en.y, mech.x - en.x);
+        en.x += Math.cos(ang) * en.speed;
+        en.y += Math.sin(ang) * en.speed;
+      }
+    }
+  }
+
+  // Усиленный выброс дронов и щит ярости у финального босса «Архонт»
+  if (typeof archonBoss !== 'undefined' && archonBoss && enemies.indexOf(archonBoss) !== -1) {
+    var b = archonBoss;
+
+    // Усиленный щит при входе в ярость
+    if (b.enraged && !b._buffedEnrageApplied) {
+      b._buffedEnrageApplied = true;
+      b.shieldHp = 2500;
+    }
+
+    // Ускоренный таймер выброса дронов (каждые ~2.2 сек, в ярости — каждые ~1.4 сек)
+    b.summonTimer += b.enraged ? 2.5 : 1.5;
+    if (b.summonTimer >= 360 && enemies.length < 13) {
+      b.summonTimer = 0;
+      var spawnCount = b.enraged ? 4 : 3;
+      for (var k = 0; k < spawnCount; k++) {
+        var offsetAng = ((Math.PI * 2) / spawnCount) * k + Math.random() * 0.5;
+        var sx = Math.max(40, Math.min(canvas.width - 40, b.x + Math.cos(offsetAng) * 65));
+        var sy = Math.max(40, Math.min(canvas.height - 40, b.y + Math.sin(offsetAng) * 65));
+        var isKamikaze = Math.random() < 0.65;
+
+        enemies.push({
+          x: sx,
+          y: sy,
+          radius: isKamikaze ? 10 : 11,
+          hp: isKamikaze ? 85 : 140,
+          maxHp: isKamikaze ? 85 : 140,
+          speed: isKamikaze ? 2.15 : 1.35,
+          type: isKamikaze ? 'kamikaze' : 'drone',
+          scrapValue: 15,
+          fireTimer: 0
+        });
+      }
+      if (typeof createParticles === 'function') createParticles(b.x, b.y, '#fb923c', 12);
+    }
+  }
+};
+
+// ================= МОДУЛЬ МУЗЫКИ И НАСТРОЕК ГРОМКОСТИ (БЛОК 1) =================
+var audioSettings = {
+  masterVol: 0.8,
+  musicVol: 0.45
+};
+
+// Загружаем сохраненные настройки звука
+try {
+  var savedAudio = localStorage.getItem('perun_audio_settings');
+  if (savedAudio) {
+    var parsedAudio = JSON.parse(savedAudio);
+    if (typeof parsedAudio.masterVol === 'number') audioSettings.masterVol = parsedAudio.masterVol;
+    if (typeof parsedAudio.musicVol === 'number') audioSettings.musicVol = parsedAudio.musicVol;
+  }
+} catch (e) {}
+
+function saveAudioSettings() {
+  try {
+    localStorage.setItem('perun_audio_settings', JSON.stringify(audioSettings));
+  } catch (e) {}
+}
+
+// Окно настроек звука
+var settingsOverlay = document.createElement('div');
+settingsOverlay.id = 'settings-overlay';
+settingsOverlay.style.cssText = 'display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(7,10,9,0.95); justify-content:center; align-items:center; z-index:260; padding:20px; box-sizing:border-box;';
+
+settingsOverlay.innerHTML =
+  '<div style="border:2px solid #4ade80; background:#111614; padding:22px 26px; width:420px; max-width:95%; text-align:left; box-shadow:0 0 30px rgba(74,222,128,0.2);">' +
+    '<h2 style="color:#4ade80; border-bottom:1px solid #2d4a3e; margin-top:0;">НАСТРОЙКИ ТЕРМИНАЛА СОК</h2>' +
+    '<div style="margin:18px 0;">' +
+      '<div style="display:flex; justify-content:space-between; font-size:13px; color:#a8d5ba; margin-bottom:6px;">' +
+        '<span>Основная громкость (Эффекты):</span>' +
+        '<span id="lbl-master-vol" style="color:#4ade80; font-weight:bold;">' + Math.round(audioSettings.masterVol * 100) + '%</span>' +
+      '</div>' +
+      '<input id="slider-master-vol" type="range" min="0" max="100" value="' + Math.round(audioSettings.masterVol * 100) + '" style="width:100%; accent-color:#4ade80; cursor:pointer;">' +
+    '</div>' +
+    '<div style="margin:18px 0;">' +
+      '<div style="display:flex; justify-content:space-between; font-size:13px; color:#a8d5ba; margin-bottom:6px;">' +
+        '<span>Громкость фоновой музыки:</span>' +
+        '<span id="lbl-music-vol" style="color:#38bdf8; font-weight:bold;">' + Math.round(audioSettings.musicVol * 100) + '%</span>' +
+      '</div>' +
+      '<input id="slider-music-vol" type="range" min="0" max="100" value="' + Math.round(audioSettings.musicVol * 100) + '" style="width:100%; accent-color:#38bdf8; cursor:pointer;">' +
+    '</div>' +
+    '<button onclick="toggleSettingsMenu(false)" style="text-align:center; margin-top:12px; background:#1e3a2f; border:1px solid #4ade80; color:#fff; font-weight:bold; padding:10px;">[ ПРИМЕНИТЬ И ЗАКРЫТЬ ]</button>' +
+  '</div>';
+
+document.getElementById('game-container').appendChild(settingsOverlay);
+
+function toggleSettingsMenu(show) {
+  if (show) {
+    if (typeof isPaused !== 'undefined' && !isPaused && !inMainMenu && !gameOver && typeof togglePause === 'function') {
+      togglePause();
+    }
+    settingsOverlay.style.display = 'flex';
+  } else {
+    settingsOverlay.style.display = 'none';
+  }
+}
+
+document.getElementById('slider-master-vol').oninput = function() {
+  audioSettings.masterVol = this.value / 100;
+  document.getElementById('lbl-master-vol').innerText = this.value + '%';
+  saveAudioSettings();
+};
+
+document.getElementById('slider-music-vol').oninput = function() {
+  audioSettings.musicVol = this.value / 100;
+  document.getElementById('lbl-music-vol').innerText = this.value + '%';
+  saveAudioSettings();
+};
+
+// Добавляем кнопку настроек в Главное меню и в правую панель HUD
+var menuBoxForSet = document.querySelector('#main-menu-overlay > div');
+if (menuBoxForSet) {
+  var menuSetBtn = document.createElement('button');
+  menuSetBtn.innerText = '[ НАСТРОЙКИ ГРОМКОСТИ И МУЗЫКИ ]';
+  menuSetBtn.style.cssText = 'text-align:center; margin-top:8px; background:#171f1c; border-color:#4ade80; color:#4ade80; padding:10px;';
+  menuSetBtn.onclick = function() { toggleSettingsMenu(true); };
+  menuBoxForSet.appendChild(menuSetBtn);
+}
+
+var hudSetBtn = document.createElement('button');
+hudSetBtn.innerText = '[ Настройки звука ]';
+hudSetBtn.style.borderColor = '#4ade80';
+hudSetBtn.style.color = '#4ade80';
+hudSetBtn.onclick = function() { toggleSettingsMenu(true); };
+var firstHudButton = document.querySelector('#hud button');
+if (firstHudButton && firstHudButton.parentNode) {
+  firstHudButton.parentNode.insertBefore(hudSetBtn, firstHudButton);
+}
+// ================= МОДУЛЬ МУЗЫКИ И ПРИВЯЗКА ГРОМКОСТИ (БЛОК 2) =================
+
+// Масштабируем все звуковые эффекты игры через основную громкость
+if (typeof playTone === 'function') {
+  var origPlayTone = playTone;
+  playTone = function(f1, f2, dur, type, vol) {
+    var scaledVol = (vol || 0.15) * audioSettings.masterVol;
+    if (scaledVol <= 0.001) return;
+    origPlayTone(f1, f2, dur, type, scaledVol);
+  };
+}
+
+if (typeof playNoise === 'function') {
+  var origPlayNoise = playNoise;
+  playNoise = function(dur, vol) {
+    var scaledVol = (vol || 0.15) * audioSettings.masterVol;
+    if (scaledVol <= 0.001) return;
+    origPlayNoise(dur, scaledVol);
+  };
+}
+
+// Генератор адаптивного саундтрека (Спокойная музыка на базе / Боевая в сражении)
+var musicStep = 0;
+
+function playMusicNote(freq, dur, waveType, gainMult) {
+  if (typeof audioCtx === 'undefined' || !audioCtx) return;
+  if (typeof isMuted !== 'undefined' && isMuted) return;
+  var finalVol = audioSettings.masterVol * audioSettings.musicVol * gainMult;
+  if (finalVol <= 0.002) return;
+
+  try {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    var osc = audioCtx.createOscillator();
+    var gain = audioCtx.createGain();
+    osc.type = waveType;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+
+    gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(finalVol, audioCtx.currentTime + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0008, audioCtx.currentTime + dur);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur + 0.02);
+  } catch (e) {}
+}
+
+setInterval(function() {
+  if (typeof audioCtx === 'undefined' || !audioCtx) return;
+  if ((typeof inMainMenu !== 'undefined' && inMainMenu) || (typeof isPaused !== 'undefined' && isPaused) || gameOver) return;
+
+  var isPeacefulBase = (typeof inBaseMode !== 'undefined' && inBaseMode) &&
+                       (typeof baseState !== 'undefined' && !baseState.raidActive) &&
+                       enemies.length === 0;
+
+  if (isPeacefulBase) {
+    // СПОКОЙНАЯ КОСМИЧЕСКАЯ ТЕМА БАЗЫ (медленный темп, мягкие синусоиды)
+    if (musicStep % 4 === 0) {
+      var stepIdx = Math.floor(musicStep / 4) % 8;
+      var padFreq = 110;
+      if (stepIdx === 0) padFreq = 110.0;      // A2
+      else if (stepIdx === 1) padFreq = 164.8; // E3
+      else if (stepIdx === 2) padFreq = 196.0; // G3
+      else if (stepIdx === 3) padFreq = 220.0; // A3
+      else if (stepIdx === 4) padFreq = 130.8; // C3
+      else if (stepIdx === 5) padFreq = 196.0; // G3
+      else if (stepIdx === 6) padFreq = 246.9; // B3
+      else if (stepIdx === 7) padFreq = 164.8; // E3
+
+      playMusicNote(padFreq, 1.1, 'sine', 0.22);
+      if (stepIdx % 4 === 0) {
+        playMusicNote(55.0, 1.8, 'triangle', 0.18); // Мягкий глубокий фон реактора
+      }
+    }
+  } else {
+    // БОЕВАЯ ТЕМА (динамичный пульсирующий бас и тревожные ноты)
+    var bStep = musicStep % 8;
+    var bassFreq = 73.4; // D2
+    if (bStep === 2 || bStep === 3) bassFreq = 87.3; // F2
+    else if (bStep === 4 || bStep === 5) bassFreq = 65.4; // C2
+    else if (bStep === 6) bassFreq = 82.4; // E2
+    else if (bStep === 7) bassFreq = 98.0; // G2
+
+    playMusicNote(bassFreq, 0.22, 'sawtooth', 0.14);
+
+    if (bStep % 2 === 0) {
+      var leadFreq = 293.7; // D4
+      if (bStep === 2) leadFreq = 349.2; // F4
+      else if (bStep === 4) leadFreq = 329.6; // E4
+      else if (bStep === 6) leadFreq = 261.6; // C4
+      playMusicNote(leadFreq, 0.28, 'triangle', 0.12);
+    }
+  }
+
+  musicStep++;
+}, 240);
+
+// ================= ВЫБОР МЕЛОДИЙ СО СТРЕЛКАМИ (СОВЕТСКИЕ И КОСМИЧЕСКИЕ МОТИВЫ) =================
+audioSettings.peaceTrack = audioSettings.peaceTrack || 0;
+audioSettings.combatTrack = audioSettings.combatTrack || 0;
+
+try {
+  var savedTracks = localStorage.getItem('perun_audio_settings');
+  if (savedTracks) {
+    var pt = JSON.parse(savedTracks);
+    if (typeof pt.peaceTrack === 'number') audioSettings.peaceTrack = pt.peaceTrack;
+    if (typeof pt.combatTrack === 'number') audioSettings.combatTrack = pt.combatTrack;
+  }
+} catch (e) {}
+
+var peaceTracksList = [
+  {
+    name: 'Спокойный чай',
+    wave: 'sine',
+    notes: [110.0, 0, 164.8, 0, 196.0, 0, 220.0, 0, 130.8, 0, 196.0, 0, 246.9, 0, 164.8, 0]
+  },
+  {
+    name: 'Катюша (Лирическая)',
+    wave: 'triangle',
+    // Расцветали яблони и груши...
+    notes: [220.0, 220.0, 246.9, 246.9, 261.6, 261.6, 220.0, 261.6, 261.6, 246.9, 220.0, 246.9, 164.8, 164.8, 0, 0]
+  },
+  {
+    name: 'Подмосковные вечера',
+    wave: 'sine',
+    // Не слышны в саду даже шорохи...
+    notes: [164.8, 196.0, 246.9, 196.0, 220.0, 220.0, 196.0, 164.8, 246.9, 246.9, 220.0, 293.7, 246.9, 246.9, 0, 0]
+  },
+  {
+    name: 'В землянке (Отдых)',
+    wave: 'triangle',
+    // Бьётся в тесной печурке огонь...
+    notes: [220.0, 261.6, 329.6, 329.6, 349.2, 329.6, 293.7, 261.6, 246.9, 293.7, 329.6, 261.6, 220.0, 220.0, 0, 0]
+  }
+];
+
+var combatTracksList = [
+  {
+    name: 'Весёлый ритм',
+    wave: 'sawtooth',
+    notes: [146.8, 174.6, 220.0, 174.6, 130.8, 164.8, 196.0, 261.6, 146.8, 174.6, 220.0, 261.6, 293.7, 261.6, 220.0, 174.6]
+  },
+  {
+    name: 'Прощание славянки',
+    wave: 'square',
+    // Бодрый походный марш
+    notes: [329.6, 329.6, 293.7, 261.6, 246.9, 220.0, 164.8, 220.0, 261.6, 261.6, 246.9, 220.0, 196.0, 164.8, 164.8, 0]
+  },
+  {
+    name: 'Полюшко-поле',
+    wave: 'sawtooth',
+    // Полюшко-поле, полюшко широко поле...
+    notes: [220.0, 220.0, 246.9, 261.6, 293.7, 293.7, 329.6, 293.7, 261.6, 246.9, 220.0, 164.8, 220.0, 220.0, 0, 0]
+  },
+  {
+    name: 'Варшавянка (Боевой)',
+    wave: 'square',
+    // Вихри враждебные веют над нами...
+    notes: [164.8, 220.0, 220.0, 246.9, 261.6, 261.6, 246.9, 220.0, 329.6, 329.6, 293.7, 261.6, 246.9, 261.6, 220.0, 0]
+  }
+];
+
+function cyclePeaceTrack(dir) {
+  audioSettings.peaceTrack = (audioSettings.peaceTrack + dir + peaceTracksList.length) % peaceTracksList.length;
+  var lbl = document.getElementById('lbl-peace-track');
+  if (lbl) lbl.innerText = peaceTracksList[audioSettings.peaceTrack].name;
+  saveAudioSettings();
+  // Короткий предпрослушивающий аккорд при переключении
+  var tr = peaceTracksList[audioSettings.peaceTrack];
+  playMusicNote(tr.notes[0] || 220, 0.35, tr.wave, 0.25);
+}
+
+function cycleCombatTrack(dir) {
+  audioSettings.combatTrack = (audioSettings.combatTrack + dir + combatTracksList.length) % combatTracksList.length;
+  var lbl = document.getElementById('lbl-combat-track');
+  if (lbl) lbl.innerText = combatTracksList[audioSettings.combatTrack].name;
+  saveAudioSettings();
+  var tr = combatTracksList[audioSettings.combatTrack];
+  playMusicNote(tr.notes[0] || 220, 0.28, tr.wave, 0.22);
+}
+
+// Добавляем переключатели со стрелками в окно Настроек
+var setInnerBox = document.querySelector('#settings-overlay > div');
+if (setInnerBox && !document.getElementById('track-selectors-block')) {
+  var selectorsDiv = document.createElement('div');
+  selectorsDiv.id = 'track-selectors-block';
+  selectorsDiv.style.cssText = 'border-top:1px solid #2d4a3e; padding-top:14px; margin-top:12px; display:flex; flex-direction:column; gap:12px;';
+
+  selectorsDiv.innerHTML =
+    '<div>' +
+      '<div style="font-size:12px; color:#a8d5ba; margin-bottom:5px;">Музыка пока нет боя:</div>' +
+      '<div style="display:flex; align-items:center; justify-content:space-between; background:#171f1c; border:1px solid #38bdf8; padding:4px 8px;">' +
+        '<button onclick="cyclePeaceTrack(-1)" style="width:36px; margin:0; padding:4px; text-align:center; font-weight:bold; color:#38bdf8;">&lt;</button>' +
+        '<span id="lbl-peace-track" style="color:#38bdf8; font-weight:bold; font-size:13px;">' + peaceTracksList[audioSettings.peaceTrack].name + '</span>' +
+        '<button onclick="cyclePeaceTrack(1)" style="width:36px; margin:0; padding:4px; text-align:center; font-weight:bold; color:#38bdf8;">&gt;</button>' +
+      '</div>' +
+    '</div>' +
+    '<div>' +
+      '<div style="font-size:12px; color:#a8d5ba; margin-bottom:5px;">Музыка в бою:</div>' +
+      '<div style="display:flex; align-items:center; justify-content:space-between; background:#171f1c; border:1px solid #fb923c; padding:4px 8px;">' +
+        '<button onclick="cycleCombatTrack(-1)" style="width:36px; margin:0; padding:4px; text-align:center; font-weight:bold; color:#fb923c;">&lt;</button>' +
+        '<span id="lbl-combat-track" style="color:#fb923c; font-weight:bold; font-size:13px;">' + combatTracksList[audioSettings.combatTrack].name + '</span>' +
+        '<button onclick="cycleCombatTrack(1)" style="width:36px; margin:0; padding:4px; text-align:center; font-weight:bold; color:#fb923c;">&gt;</button>' +
+      '</div>' +
+    '</div>';
+
+  var applyBtn = setInnerBox.querySelector('button[onclick="toggleSettingsMenu(false)"]');
+  if (applyBtn) {
+    setInnerBox.insertBefore(selectorsDiv, applyBtn);
+  } else {
+    setInnerBox.appendChild(selectorsDiv);
+  }
+}
+
+// Заменяем стандартный музыкальный цикл на проигрывание выбранных композиций
+var customTrackStep = 0;
+setInterval(function() {
+  // Блокируем старый таймер музыки, обнуляя его громкость на время работы нового плея
+  if (typeof audioCtx === 'undefined' || !audioCtx) return;
+  if ((typeof inMainMenu !== 'undefined' && inMainMenu) || (typeof isPaused !== 'undefined' && isPaused) || gameOver) return;
+
+  var isPeacefulBase = (typeof inBaseMode !== 'undefined' && inBaseMode) &&
+                       (typeof baseState !== 'undefined' && !baseState.raidActive) &&
+                       enemies.length === 0;
+
+  if (isPeacefulBase) {
+    if (customTrackStep % 2 === 0) {
+      var pTrack = peaceTracksList[audioSettings.peaceTrack] || peaceTracksList[0];
+      var pNote = pTrack.notes[Math.floor(customTrackStep / 2) % pTrack.notes.length];
+      if (pNote > 0) {
+        playMusicNote(pNote, 0.45, pTrack.wave, 0.22);
+      }
+      if (customTrackStep % 8 === 0) {
+        playMusicNote(110.0, 0.9, 'sine', 0.14); // Мягкий басовый аккомпанемент
+      }
+    }
+  } else {
+    var cTrack = combatTracksList[audioSettings.combatTrack] || combatTracksList[0];
+    var cNote = cTrack.notes[customTrackStep % cTrack.notes.length];
+    if (cNote > 0) {
+      playMusicNote(cNote, 0.24, cTrack.wave, 0.16);
+    }
+    if (customTrackStep % 4 === 0) {
+      playMusicNote(110.0, 0.22, 'triangle', 0.18); // Ритмичный боевой ударный бас
+    }
+  }
+
+  customTrackStep++;
+}, 240);
+
+// Отключаем наложение старого музыкального цикла, переопределяя musicStep
+setInterval(function() {
+  if (typeof musicStep !== 'undefined') musicStep = 1;
+}, 100);
+
+// ================= КНОПКА СВОРАЧИВАНИЯ КНОПОК В ПРАВОЙ ПАНЕЛИ HUD =================
+var hudButtonsCollapsed = false;
+
+var toggleHudBtns = document.createElement('button');
+toggleHudBtns.id = 'btn-toggle-hud-controls';
+toggleHudBtns.innerText = '[ ▲ Свернуть кнопки управления ]';
+toggleHudBtns.style.cssText = 'border-color:#94a3b8; color:#cbd5e1; background:#1e293b; font-weight:bold; text-align:center;';
+
+toggleHudBtns.onclick = function() {
+  hudButtonsCollapsed = !hudButtonsCollapsed;
+  toggleHudBtns.innerText = hudButtonsCollapsed
+    ? '[ ▼ Раскрыть кнопки управления ]'
+    : '[ ▲ Свернуть кнопки управления ]';
+
+  var hudEl = document.getElementById('hud');
+  if (!hudEl) return;
+  var allHudButtons = hudEl.querySelectorAll('button');
+
+  for (var i = 0; i < allHudButtons.length; i++) {
+    var btn = allHudButtons[i];
+    // Оставляем видимыми саму кнопку сворачивания, Настройки звука и Справочник (Инструкцию)
+    if (btn === toggleHudBtns ||
+        btn.innerText.indexOf('Настройки звука') !== -1 ||
+        btn.innerText.indexOf('Справочник пилота') !== -1) {
+      continue;
+    }
+    btn.style.display = hudButtonsCollapsed ? 'none' : 'block';
+  }
+};
+
+// Вставляем кнопку сворачивания сразу после кнопки Справочника пилота
+var hudContainer = document.getElementById('hud');
+if (hudContainer) {
+  var btns = hudContainer.querySelectorAll('button');
+  var anchorBtn = null;
+  for (var i = 0; i < btns.length; i++) {
+    if (btns[i].innerText.indexOf('Справочник пилота') !== -1) {
+      anchorBtn = btns[i];
+      break;
+    }
+  }
+  if (anchorBtn && anchorBtn.parentNode) {
+    anchorBtn.parentNode.insertBefore(toggleHudBtns, anchorBtn.nextSibling);
+  } else {
+    hudContainer.appendChild(toggleHudBtns);
+  }
+}
+
+// ================= ДРЕВО ТЕХНОЛОГИЙ БАЗЫ (СТЕНЫ И ТУРЕЛИ 2, 3, 4 УРОВНЯ) =================
+var techState = {
+  wallsMaxUnlocked: 1,   // Изученный макс. уровень стен (1..4)
+  turretsMaxUnlocked: 1  // Изученный макс. уровень турелей (1..4)
+};
+
+var TECH_SAVE_KEY = 'perun_tech_tree_v1';
+
+function saveTechState() {
+  try {
+    localStorage.setItem(TECH_SAVE_KEY, JSON.stringify(techState));
+  } catch (e) {}
+}
+
+function loadTechState() {
+  try {
+    var raw = localStorage.getItem(TECH_SAVE_KEY);
+    if (!raw) return;
+    var parsed = JSON.parse(raw);
+    techState.wallsMaxUnlocked = parsed.wallsMaxUnlocked || 1;
+    techState.turretsMaxUnlocked = parsed.turretsMaxUnlocked || 1;
+  } catch (e) {}
+}
+loadTechState();
+
+// Окно Древа технологий
+var techOverlay = document.createElement('div');
+techOverlay.id = 'tech-tree-overlay';
+techOverlay.style.cssText = 'display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(7,10,9,0.96); justify-content:center; align-items:center; z-index:250; padding:20px; box-sizing:border-box;';
+document.getElementById('game-container').appendChild(techOverlay);
+
+function openTechTree() {
+  renderTechTree();
+  techOverlay.style.display = 'flex';
+}
+
+function closeTechTree() {
+  techOverlay.style.display = 'none';
+  if (typeof renderBaseUI === 'function') renderBaseUI();
+}
+
+function getTechCost(branch, targetLvl) {
+  if (branch === 'walls') {
+    if (targetLvl === 2) return 250;
+    if (targetLvl === 3) return 500;
+    return 900;
+  } else {
+    if (targetLvl === 2) return 300;
+    if (targetLvl === 3) return 600;
+    return 1000;
+  }
+}
+
+function researchTech(branch, targetLvl) {
+  var current = (branch === 'walls') ? techState.wallsMaxUnlocked : techState.turretsMaxUnlocked;
+  var cost = getTechCost(branch, targetLvl);
+  if (current !== targetLvl - 1 || mech.scrap < cost) return;
+
+  mech.scrap -= cost;
+  if (branch === 'walls') {
+    techState.wallsMaxUnlocked = targetLvl;
+    sayOptimist("Научный отдел СОК завершил разработку: чертежи защитных стен " + targetLvl + "-го уровня переданы инженерам базы!");
+  } else {
+    techState.turretsMaxUnlocked = targetLvl;
+    sayOptimist("Технология изучена! Модернизация турелей до " + targetLvl + "-го уровня теперь доступна на базе!");
+  }
+
+  if (typeof playTone === 'function') playTone(360, 740, 0.35, 'triangle', 0.22);
+  saveTechState();
+  renderTechTree();
+  updateHUD();
+}
+
+function renderTechTree() {
+  var wallsHtml = '';
+  var turretsHtml = '';
+
+  for (var lvl = 2; lvl <= 4; lvl++) {
+    // Ветка стен
+    var wDone = techState.wallsMaxUnlocked >= lvl;
+    var wPrevDone = techState.wallsMaxUnlocked === lvl - 1;
+    var wCost = getTechCost('walls', lvl);
+    var wCanBuy = wPrevDone && mech.scrap >= wCost;
+
+    wallsHtml +=
+      '<div style="background:#171f1c; border:1px solid ' + (wDone ? '#4ade80' : (wPrevDone ? '#38bdf8' : '#243b31')) + '; padding:10px; text-align:center;">' +
+        '<div style="color:' + (wDone ? '#4ade80' : '#cbd5e1') + '; font-weight:bold; font-size:12px;">СТЕНЫ УР. ' + lvl + '</div>' +
+        '<div style="color:#a8d5ba; font-size:10px; margin:4px 0;">Усиленные бронеплиты периметра</div>' +
+        '<button onclick="researchTech(\'walls\',' + lvl + ')" ' + (wDone || !wCanBuy ? 'disabled' : '') + ' style="margin:0; padding:5px; text-align:center; font-size:11px; border-color:' + (wDone ? '#4ade80' : '#38bdf8') + ';">' +
+          (wDone ? 'ИЗУЧЕНО' : (!wPrevDone ? 'НУЖЕН УР. ' + (lvl - 1) : 'ИЗУЧИТЬ (' + wCost + ' т)')) +
+        '</button>' +
+      '</div>' + (lvl < 4 ? '<div style="text-align:center; color:#4ade80; font-size:14px; line-height:1;">↓</div>' : '');
+
+    // Ветка турелей
+    var tDone = techState.turretsMaxUnlocked >= lvl;
+    var tPrevDone = techState.turretsMaxUnlocked === lvl - 1;
+    var tCost = getTechCost('turrets', lvl);
+    var tCanBuy = tPrevDone && mech.scrap >= tCost;
+
+    turretsHtml +=
+      '<div style="background:#171f1c; border:1px solid ' + (tDone ? '#4ade80' : (tPrevDone ? '#fb923c' : '#243b31')) + '; padding:10px; text-align:center;">' +
+        '<div style="color:' + (tDone ? '#4ade80' : '#cbd5e1') + '; font-weight:bold; font-size:12px;">ТУРЕЛИ УР. ' + lvl + '</div>' +
+        '<div style="color:#a8d5ba; font-size:10px; margin:4px 0;">Повышенная скорострельность и урон</div>' +
+        '<button onclick="researchTech(\'turrets\',' + lvl + ')" ' + (tDone || !tCanBuy ? 'disabled' : '') + ' style="margin:0; padding:5px; text-align:center; font-size:11px; border-color:' + (tDone ? '#4ade80' : '#fb923c') + ';">' +
+          (tDone ? 'ИЗУЧЕНО' : (!tPrevDone ? 'НУЖЕН УР. ' + (lvl - 1) : 'ИЗУЧИТЬ (' + tCost + ' т)')) +
+        '</button>' +
+      '</div>' + (lvl < 4 ? '<div style="text-align:center; color:#fb923c; font-size:14px; line-height:1;">↓</div>' : '');
+  }
+
+  techOverlay.innerHTML =
+    '<div style="border:2px solid #38bdf8; background:#111614; padding:20px 24px; width:620px; max-width:96%; box-shadow:0 0 35px rgba(56,189,248,0.25);">' +
+      '<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #2d4a3e; padding-bottom:8px; margin-bottom:14px;">' +
+        '<h2 style="color:#38bdf8; margin:0; border:none; padding:0;">ДРЕВО ТЕХНОЛОГИЙ БАЗЫ СОК</h2>' +
+        '<span style="color:#fb923c; font-weight:bold; font-size:13px;">МЕТАЛЛ: ' + mech.scrap + ' т</span>' +
+      '</div>' +
+      '<div style="display:flex; gap:20px; justify-content:space-between;">' +
+        '<div style="flex:1; display:flex; flex-direction:column; gap:6px;">' +
+          '<div style="color:#4ade80; font-weight:bold; font-size:12px; text-align:center; margin-bottom:4px;">ВЕТКА ФОРТИФИКАЦИИ</div>' +
+          wallsHtml +
+        '</div>' +
+        '<div style="flex:1; display:flex; flex-direction:column; gap:6px;">' +
+          '<div style="color:#fb923c; font-weight:bold; font-size:12px; text-align:center; margin-bottom:4px;">ВЕТКА ОБОРОНЫ</div>' +
+          turretsHtml +
+        '</div>' +
+      '</div>' +
+      '<button onclick="closeTechTree()" style="text-align:center; margin-top:16px; background:#1e3a2f; border:1px solid #4ade80; color:#fff; font-weight:bold; padding:10px;">[ ВЕРНУТЬСЯ К УПРАВЛЕНИЮ БАЗОЙ ]</button>' +
+    '</div>';
+}
+
+// 1. Блокируем апгрейд стен выше изученного уровня технологии
+var techCheckWallHook = upgradeBaseWalls;
+upgradeBaseWalls = function() {
+  var nextLvl = baseState.wallLevel + 1;
+  if (nextLvl > techState.wallsMaxUnlocked) {
+    sayOptimist("Чертежи отсутствуют! Сначала изучите технологию «Стены Ур. " + nextLvl + "» в разделе [ТЕХНОЛОГИИ].", true);
+    return;
+  }
+  techCheckWallHook();
+};
+
+// 2. Блокируем апгрейд турелей выше изученного уровня технологии
+var techCheckTurretHook = upgradeTurret;
+upgradeTurret = function(idx) {
+  var t = baseState.turrets[idx];
+  if (!t || !t.type) return;
+  var nextLvl = t.level + 1;
+  if (nextLvl > techState.turretsMaxUnlocked) {
+    sayOptimist("Нет допуска! Изучите технологию «Турели Ур. " + nextLvl + "» в Древе технологий базы.", true);
+    return;
+  }
+  techCheckTurretHook(idx);
+};
+
+// 3. Добавляем кнопку [ ТЕХНОЛОГИИ ] на нижнюю панель базы и подписываем неизученные улучшения
+var techBaseUIHook = renderBaseUI;
+renderBaseUI = function() {
+  techBaseUIHook();
+  if (!inBaseMode) return;
+
+  var bottomRow = baseUI.lastElementChild;
+  if (bottomRow && !bottomRow.querySelector('#btn-base-tech')) {
+    var techBtn = document.createElement('button');
+    techBtn.id = 'btn-base-tech';
+    techBtn.innerText = '[ ТЕХНОЛОГИИ ]';
+    techBtn.style.cssText = 'margin:0; text-align:center; padding:6px 10px; font-size:11px; border-color:#38bdf8; color:#38bdf8; font-weight:bold;';
+    techBtn.onclick = openTechTree;
+    bottomRow.insertBefore(techBtn, bottomRow.firstChild);
+  }
+
+  // Помечаем кнопки улучшения стен и турелей, если уровень ещё не изучен в Древе
+  var allBtns = baseUI.querySelectorAll('button');
+  for (var i = 0; i < allBtns.length; i++) {
+    var b = allBtns[i];
+    var oc = b.getAttribute('onclick') || '';
+    if (oc === 'upgradeBaseWalls()' && baseState.wallLevel < 4) {
+      var nextW = baseState.wallLevel + 1;
+      if (nextW > techState.wallsMaxUnlocked) {
+        b.disabled = true;
+        b.innerText = 'Нужна тех. Ур.' + nextW;
+      }
+    }
+    if (oc.indexOf('upgradeTurret(') === 0) {
+      var idx = parseInt(oc.replace('upgradeTurret(', '').replace(')', ''), 10);
+      var tur = baseState.turrets[idx];
+      if (tur && tur.type && tur.level < 4) {
+        var nextT = tur.level + 1;
+        if (nextT > techState.turretsMaxUnlocked) {
+          b.disabled = true;
+          b.innerText = 'Нужна тех. Ур.' + nextT;
+        }
+      }
+    }
+  }
+};
+
+// Синхронизация сброса/загрузки технологий с сохранениями
+if (typeof loadGameProgress === 'function') {
+  var techLoadHook = loadGameProgress;
+  loadGameProgress = function() {
+    loadTechState();
+    techLoadHook();
+  };
+}
+if (typeof startBattle === 'function') {
+  var techResetHook = startBattle;
+  startBattle = function() {
+    if (typeof inMainMenu !== 'undefined' && inMainMenu) {
+      techState.wallsMaxUnlocked = 1;
+      techState.turretsMaxUnlocked = 1;
+      try { localStorage.removeItem(TECH_SAVE_KEY); } catch (e) {}
+    }
+    techResetHook();
+  };
+}
+
+// ================= РАСШИРЕНИЕ ДРЕВА ТЕХНОЛОГИЙ И ФИКС КНОПКИ КАРТЫ СЕКТОРА =================
+techState.radarMaxUnlocked = techState.radarMaxUnlocked || 1;
+techState.drillMaxUnlocked = techState.drillMaxUnlocked || 1;
+techState.repairMaxUnlocked = techState.repairMaxUnlocked || 1;
+
+// Загружаем расширенные технологии из сохранения
+try {
+  var rawTechExt = localStorage.getItem(TECH_SAVE_KEY);
+  if (rawTechExt) {
+    var parsedExt = JSON.parse(rawTechExt);
+    if (parsedExt.radarMaxUnlocked) techState.radarMaxUnlocked = parsedExt.radarMaxUnlocked;
+    if (parsedExt.drillMaxUnlocked) techState.drillMaxUnlocked = parsedExt.drillMaxUnlocked;
+    if (parsedExt.repairMaxUnlocked) techState.repairMaxUnlocked = parsedExt.repairMaxUnlocked;
+  }
+} catch (e) {}
+
+function getExtTechCost(branch, lvl) {
+  if (branch === 'walls') return lvl === 2 ? 250 : (lvl === 3 ? 500 : 900);
+  if (branch === 'turrets') return lvl === 2 ? 300 : (lvl === 3 ? 600 : 1000);
+  if (branch === 'radar') return lvl === 2 ? 350 : 750;
+  if (branch === 'drill') return lvl === 2 ? 220 : (lvl === 3 ? 420 : (lvl === 4 ? 700 : 1100));
+  if (branch === 'repair') return lvl === 2 ? 400 : 950;
+  return 500;
+}
+
+researchTech = function(branch, targetLvl) {
+  var current = 1;
+  if (branch === 'walls') current = techState.wallsMaxUnlocked;
+  else if (branch === 'turrets') current = techState.turretsMaxUnlocked;
+  else if (branch === 'radar') current = techState.radarMaxUnlocked;
+  else if (branch === 'drill') current = techState.drillMaxUnlocked;
+  else if (branch === 'repair') current = techState.repairMaxUnlocked;
+
+  // Сюжетное условие: для Радара 3 уровня нужен спасенный агент КИЧ
+  if (branch === 'radar' && targetLvl === 3 && (typeof sectorState === 'undefined' || !sectorState.kichRescued)) {
+    sayOptimist("Доступ закрыт! Для разработки Радара 3-го уровня нужны шифры агента КИЧ. Спасите его на карте сектора!", true);
+    return;
+  }
+
+  var cost = getExtTechCost(branch, targetLvl);
+  if (current !== targetLvl - 1 || mech.scrap < cost) return;
+
+  mech.scrap -= cost;
+  if (branch === 'walls') techState.wallsMaxUnlocked = targetLvl;
+  else if (branch === 'turrets') techState.turretsMaxUnlocked = targetLvl;
+  else if (branch === 'radar') techState.radarMaxUnlocked = targetLvl;
+  else if (branch === 'drill') techState.drillMaxUnlocked = targetLvl;
+  else if (branch === 'repair') techState.repairMaxUnlocked = targetLvl;
+
+  if (typeof playTone === 'function') playTone(380, 760, 0.35, 'triangle', 0.22);
+  sayOptimist("Научный отдел СОК завершил исследование! Новый чертёж передан инженерам Опорной Базы.");
+  saveTechState();
+  renderTechTree();
+  updateHUD();
+};
+
+function buildTechBranchColumn(title, color, branchKey, currentUnlocked, maxLvl) {
+  var html = '<div style="flex:1; min-width:130px; display:flex; flex-direction:column; gap:5px;">' +
+             '<div style="color:' + color + '; font-weight:bold; font-size:11px; text-align:center; margin-bottom:2px;">' + title + '</div>';
+
+  for (var lvl = 2; lvl <= maxLvl; lvl++) {
+    var done = currentUnlocked >= lvl;
+    var prevDone = currentUnlocked === lvl - 1;
+    var cost = getExtTechCost(branchKey, lvl);
+    var needKich = (branchKey === 'radar' && lvl === 3 && (typeof sectorState === 'undefined' || !sectorState.kichRescued));
+    var canBuy = prevDone && !needKich && mech.scrap >= cost;
+
+    var btnLabel = 'ИЗУЧИТЬ (' + cost + ' т)';
+    if (done) btnLabel = 'ИЗУЧЕНО';
+    else if (!prevDone) btnLabel = 'НУЖЕН УР. ' + (lvl - 1);
+    else if (needKich) btnLabel = 'НУЖЕН АГЕНТ КИЧ';
+
+    html +=
+      '<div style="background:#171f1c; border:1px solid ' + (done ? '#4ade80' : (prevDone && !needKich ? color : '#243b31')) + '; padding:7px 6px; text-align:center;">' +
+        '<div style="color:' + (done ? '#4ade80' : '#cbd5e1') + '; font-weight:bold; font-size:11px;">УРОВЕНЬ ' + lvl + '</div>' +
+        '<button onclick="researchTech(\'' + branchKey + '\',' + lvl + ')" ' + (done || !canBuy ? 'disabled' : '') + ' style="margin:4px 0 0 0; padding:4px; text-align:center; font-size:10px; border-color:' + (done ? '#4ade80' : color) + ';">' +
+          btnLabel +
+        '</button>' +
+      '</div>';
+  }
+  html += '</div>';
+  return html;
+}
+
+renderTechTree = function() {
+  var colsHtml =
+    buildTechBranchColumn('СТЕНЫ', '#4ade80', 'walls', techState.wallsMaxUnlocked, 4) +
+    buildTechBranchColumn('ТУРЕЛИ', '#fb923c', 'turrets', techState.turretsMaxUnlocked, 4) +
+    buildTechBranchColumn('РАДАР', '#a855f7', 'radar', techState.radarMaxUnlocked, 3) +
+    buildTechBranchColumn('БУРЫ', '#facc15', 'drill', techState.drillMaxUnlocked, 5) +
+    buildTechBranchColumn('РЕМ-БОТ', '#38bdf8', 'repair', techState.repairMaxUnlocked, 3);
+
+  techOverlay.innerHTML =
+    '<div style="border:2px solid #38bdf8; background:#111614; padding:18px 20px; width:780px; max-width:98%; box-shadow:0 0 35px rgba(56,189,248,0.25);">' +
+      '<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #2d4a3e; padding-bottom:8px; margin-bottom:12px;">' +
+        '<h2 style="color:#38bdf8; margin:0; border:none; padding:0;">НАУЧНЫЙ ЦЕНТР СОК // ДРЕВО ТЕХНОЛОГИЙ</h2>' +
+        '<span style="color:#fb923c; font-weight:bold; font-size:13px;">МЕТАЛЛ: ' + mech.scrap + ' т</span>' +
+      '</div>' +
+      '<div style="display:flex; gap:10px; justify-content:space-between; overflow-x:auto;">' + colsHtml + '</div>' +
+      '<button onclick="closeTechTree()" style="text-align:center; margin-top:14px; background:#1e3a2f; border:1px solid #4ade80; color:#fff; font-weight:bold; padding:10px;">[ ВЕРНУТЬСЯ НА ОПОРНУЮ БАЗУ ]</button>' +
+    '</div>';
+};
+
+// Блокируем апгрейды Радара, Буров и Рем-Бота на базе выше изученного уровня
+var extRadarHook = upgradeBaseRadar;
+upgradeBaseRadar = function() {
+  var nextLvl = baseState.radarLevel + 1;
+  if (nextLvl > techState.radarMaxUnlocked) {
+    sayOptimist("Нужны чертежи! Изучите технологию «Радар Ур. " + nextLvl + "» в разделе [ТЕХНОЛОГИИ].", true);
+    return;
+  }
+  extRadarHook();
+};
+
+var extDrillHook = upgradeDrill;
+upgradeDrill = function() {
+  var nextLvl = baseState.drillLevel + 1;
+  if (nextLvl > techState.drillMaxUnlocked) {
+    sayOptimist("Нет допуска! Изучите технологию «Буры Ур. " + nextLvl + "» в разделе [ТЕХНОЛОГИИ].", true);
+    return;
+  }
+  extDrillHook();
+};
+
+var extRepairHook = upgradeAutoRepair;
+upgradeAutoRepair = function() {
+  var nextLvl = baseState.autoRepairLevel + 1;
+  if (nextLvl > techState.repairMaxUnlocked) {
+    sayOptimist("Чертёж не изучен! Откройте «Рем-Бот Ур. " + nextLvl + "» в Древе технологий базы.", true);
+    return;
+  }
+  extRepairHook();
+};
+
+// Жёстко чиним кнопку открытия Карты сектора и помечаем неизученные улучшения на базе
+var finalBaseUIFixHook = renderBaseUI;
+renderBaseUI = function() {
+  finalBaseUIFixHook();
+  if (!inBaseMode) return;
+
+  var allBtns = baseUI.querySelectorAll('button');
+  for (var i = 0; i < allBtns.length; i++) {
+    var b = allBtns[i];
+    var oc = b.getAttribute('onclick') || '';
+
+    // 1. Принудительно возвращаем кнопке вылета открытие Глобальной карты сектора
+    if (oc === 'exitBaseToNextPlanet()' || b.innerText.indexOf('ВЫЛЕТ НА НОВУЮ ПЛАНЕТУ') !== -1 || b.innerText.indexOf('КАРТУ СЕКТОРА') !== -1) {
+      b.innerText = '[ ОТКРЫТЬ КАРТУ СЕКТОРА -> ]';
+      b.setAttribute('onclick', 'openSectorMap()');
+      b.onclick = openSectorMap;
+    }
+
+    // 2. Подписываем кнопки Радара, Буров и Рем-Бота, если их технология ещё не изучена
+    if (oc === 'upgradeBaseRadar()' && baseState.radarLevel < 3 && (baseState.radarLevel + 1) > techState.radarMaxUnlocked) {
+      b.disabled = true;
+      b.innerText = 'Нужна тех. Ур.' + (baseState.radarLevel + 1);
+    }
+    if (oc === 'upgradeDrill()' && baseState.drillLevel < 5 && (baseState.drillLevel + 1) > techState.drillMaxUnlocked) {
+      b.disabled = true;
+      b.innerText = 'Нужна тех. Ур.' + (baseState.drillLevel + 1);
+    }
+    if (oc === 'upgradeAutoRepair()' && baseState.autoRepairLevel < 3 && (baseState.autoRepairLevel + 1) > techState.repairMaxUnlocked) {
+      b.disabled = true;
+      b.innerText = 'Нужна тех. Ур.' + (baseState.autoRepairLevel + 1);
+    }
+  }
+};
+
+// Сброс всех 5 веток технологий при старте новой кампании из Главного меню
+var extResetTechHook = startBattle;
+startBattle = function() {
+  if (typeof inMainMenu !== 'undefined' && inMainMenu) {
+    techState.radarMaxUnlocked = 1;
+    techState.drillMaxUnlocked = 1;
+    techState.repairMaxUnlocked = 1;
+  }
+  extResetTechHook();
+};
+
+// ================= АВТОМАТИЧЕСКИЙ КАНАЛ СВЯЗИ ПО ЦЕНТРУ ЭКРАНА (ПО 7 СЕКУНД) =================
+var radioQueue = [];
+var radioActiveTimer = null;
+
+// Окно эфира в центре экрана (прозрачное для кликов, не мешает стрелять и управлять базой)
+var centerRadioBox = document.createElement('div');
+centerRadioBox.id = 'center-radio-overlay';
+centerRadioBox.style.cssText = 'display:none; position:absolute; top:38%; left:50%; transform:translate(-50%,-50%); background:rgba(11,16,14,0.88); border:1px solid #fb923c; padding:12px 20px; width:520px; max-width:90%; text-align:center; z-index:180; pointer-events:none; box-shadow:0 0 25px rgba(251,146,60,0.25);';
+document.getElementById('game-container').appendChild(centerRadioBox);
+
+function pushRadioMessage(speaker, color, text) {
+  radioQueue.push({ speaker: speaker, color: color, text: text });
+  if (!radioActiveTimer) {
+    showNextRadioMessage();
+  }
+}
+
+function showNextRadioMessage() {
+  if (radioQueue.length === 0) {
+    centerRadioBox.style.display = 'none';
+    radioActiveTimer = null;
+    return;
+  }
+
+  var msg = radioQueue.shift();
+  centerRadioBox.innerHTML =
+    '<div style="font-size:11px; color:' + msg.color + '; font-weight:bold; letter-spacing:1px; margin-bottom:4px;">' +
+      'КАНАЛ СВЯЗИ // ' + msg.speaker +
+    '</div>' +
+    '<div style="font-size:13px; color:#e2e8f0; line-height:1.4;">' + msg.text + '</div>';
+
+  centerRadioBox.style.display = 'block';
+  if (typeof playTone === 'function') playTone(320, 480, 0.16, 'triangle', 0.12);
+
+  radioActiveTimer = setTimeout(function() {
+    showNextRadioMessage();
+  }, 7000); // Ровно 7 секунд на каждое сообщение
+}
+
+// Запускаем цепочку диалогов по текущему сюжетному этапу (сразу после спасения КИЧ и возвращения на базу)
+var lastPlayedRadioAct = 0;
+function triggerAutoStoryRadio() {
+  if (typeof sectorState === 'undefined' || !sectorState.kichRescued) return;
+  if (lastPlayedRadioAct === sectorState.storyAct) return;
+  lastPlayedRadioAct = sectorState.storyAct;
+
+  if (sectorState.storyAct === 2) {
+    pushRadioMessage('АГЕНТ КИЧ', '#fb923c', '«Фух, выбрались! Спасибо, что не бросил в том полисе. Я уже подключился к терминалу вашей базы.»');
+    pushRadioMessage('ИИ «ОПТИМИСТ»', '#38bdf8', '«Доступ разрешён, агент КИЧ. Внимание: перехвачены частоты вражеского Автономного завода дронов №1.»');
+    pushRadioMessage('АГЕНТ КИЧ', '#fb923c', '«Именно оттуда лезут „Голиафы“! Улучшайте Радар базы до 2-го уровня в Древе технологий и выдвигаемся на зачистку!»');
+  } else if (sectorState.storyAct === 3) {
+    pushRadioMessage('АГЕНТ КИЧ', '#fb923c', '«Отличная работа на заводе! В уцелевших блоках памяти я нашёл координаты подземного шлюза в полисе „Заря-9“.»');
+    pushRadioMessage('ИИ «ОПТИМИСТ»', '#38bdf8', '«Внимание: район накрыт мощными квантовыми глушилками. Для пеленгации нужен Радар 3-го уровня.»');
+    pushRadioMessage('АГЕНТ КИЧ', '#fb923c', '«Я уже загрузил свои шифры в ваш Научный центр — теперь Радар 3-го уровня доступен для изучения в [ТЕХНОЛОГИЯХ]!»');
+  } else if (sectorState.storyAct >= 4) {
+    pushRadioMessage('ИИ «ОПТИМИСТ»', '#38bdf8', '«Внимание: барьер Цитадели „Сверх-Ядра“ взломан! Обнаружен главный командный комплекс машин — „АРХОНТ“.»');
+    pushRadioMessage('АГЕНТ КИЧ', '#fb923c', '«Это финал, браток! Забей бункер металлом под завязку, проверь броню „Перуна“ — и ставим точку в этом секторе!»');
+  }
+}
+
+// 1. Убираем кнопку [ КАНАЛ СВЯЗИ: АГЕНТ КИЧ ] с нижней панели базы
+var removeRadioBtnHook = renderBaseUI;
+renderBaseUI = function() {
+  removeRadioBtnHook();
+  if (!inBaseMode) return;
+  var oldBtn = document.getElementById('btn-kich-talk');
+  if (oldBtn && oldBtn.parentNode) {
+    oldBtn.parentNode.removeChild(oldBtn);
+  }
+};
+
+// 2. Автоматически запускаем диалог в центре экрана сразу после возвращения на базу с агентом КИЧ
+var autoRadioEnterBaseHook = enterBaseMode;
+enterBaseMode = function() {
+  autoRadioEnterBaseHook();
+  setTimeout(triggerAutoStoryRadio, 800);
+};
+
+// ================= АВТОМАТИЧЕСКИЙ КАНАЛ СВЯЗИ ПОСЛЕ КАЖДОЙ ИЗ 8 МИССИЙ (ПО 7 СЕК) =================
+var lastAnnouncedMissionId = null;
+
+var allMissionsRadioScripts = {
+  vein_1: [
+    { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Отличная добыча, товарищ пилот! Вольфрамовая руда с жилы „Восток“ уже загружена в бункер переработки.»' },
+    { speaker: 'ШТАБ СОК (ОРБИТА)', color: '#4ade80', text: '«Принято, „Перун“. Следующая цель — заброшенный полис „Север-4“. Разведка фиксирует там активность машин.»' }
+  ],
+  polis_1: [
+    { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Периметр полиса „Север-4“ зачищен! Внимание: на аварийной частоте прорезался закодированный сигнал бедствия!»' },
+    { speaker: 'АВАРИЙНЫЙ МАЯК', color: '#fb923c', text: '«...говорит агент КИЧ... капсула заблокирована в центре полиса... батареи на исходе... нужен прикрывающий огонь...»' },
+    { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Координаты капсулы нанесены на карту сектора! Нельзя терять ни минуты — выдвигаемся на выручку!»' }
+  ],
+  kich_sos: [
+    { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Фух, выбрались! Спасибо, что не бросил в том полисе. Я уже подключился к терминалу вашей базы.»' },
+    { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Доступ разрешён, агент КИЧ. Внимание: перехвачены частоты вражеского Автономного завода дронов №1.»' },
+    { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Именно оттуда лезут „Голиафы“! Улучшайте Радар базы до 2-го уровня в Древе технологий и выдвигаемся на зачистку!»' }
+  ],
+  factory_1: [
+    { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Отличная работа! Сборочные линии Автономного завода №1 превращены в груду металлолома.»' },
+    { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«В уцелевших реестрах завода обнаружены координаты Каньона редких сплавов. Там скопились крупные запасы титана.»' },
+    { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Перед штурмом аванпоста связи нам пригодится лишний металл на броню и турели. Заглянем в Каньон!»' }
+  ],
+  vein_2: [
+    { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Трюмы заполнены редкими сплавами из Каньона! Рекомендую усилить вооружение „Перуна“ в „Кузне“ и стены базы.»' },
+    { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Дальше по курсу — Вражеский аванпост связи. Он ретранслирует протокол „Чистый Лист“ и глушит наш радар. Пора его снести!»' }
+  ],
+  outpost_1: [
+    { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Аванпост связи уничтожен! Я выкачал из их серверов координаты подземного шлюза в Мёртвом полисе „Заря-9“!»' },
+    { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Внимание: район полиса „Заря-9“ прикрыт плотным квантовым шумом. Для пеленгации нужен Радар 3-го уровня.»' },
+    { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Я уже загрузил свои шифры в ваш Научный центр — теперь Радар 3-го уровня доступен для изучения в [ТЕХНОЛОГИЯХ]!»' }
+  ],
+  polis_2: [
+    { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Периметр полиса „Заря-9“ свободен! Подземный шлюз в Цитадель „Сверх-Ядра“ взломан.»' },
+    { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Внутри Цитадели засел „АРХОНТ“ — главный координатор всех машин в секторе. Забей бункер металлом под завязку и ставим точку!»' }
+  ],
+  citadel: [
+    { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Сигнал „Архонта“ полностью подавлен! Протокол „Чистый Лист“ стёрт с орбитальных и наземных узлов!»' },
+    { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Мы сделали это, браток! Седьмой сектор СОК полностью очищен. Снимаю шляпу перед пилотом ТГ-7 „Перун“!»' },
+    { speaker: 'ШТАБ СОК (ОРБИТА)', color: '#4ade80', text: '«Отличная служба, экипаж „Перуна“ и агент КИЧ! Сектор возвращён под контроль Объединённых Комбинатов!»' }
+  ]
+};
+
+// Переопределяем запуск радио так, чтобы диалог запускался после КАЖДОЙ из 8 пройденных миссий
+triggerAutoStoryRadio = function() {
+  if (typeof sectorState === 'undefined' || !sectorState.currentMission) return;
+  var m = sectorState.currentMission;
+  if (!m.cleared || lastAnnouncedMissionId === m.id) return;
+
+  lastAnnouncedMissionId = m.id;
+  var script = allMissionsRadioScripts[m.id];
+  if (!script) return;
+
+  for (var i = 0; i < script.length; i++) {
+    pushRadioMessage(script[i].speaker, script[i].color, script[i].text);
+  }
+};
+
+// ================= ФИКС ЗАПУСКА ДИАЛОГА ПОСЛЕ МЁРТВОГО ПОЛИСА И ВСЕХ МИССИЙ =================
+// Запоминаем ID последней пройденной миссии прямо в момент победы, чтобы он не терялся при переходе на базу
+var lastCompletedNodeId = null;
+
+var fixRadioRewardHook = nodeCompleteReward;
+nodeCompleteReward = function(node) {
+  if (node && node.id) {
+    lastCompletedNodeId = node.id;
+  }
+  fixRadioRewardHook(node);
+};
+
+// Переопределяем проверку запуска радио при входе на базу
+triggerAutoStoryRadio = function() {
+  var targetId = lastCompletedNodeId || (sectorState.currentMission ? sectorState.currentMission.id : null);
+  if (!targetId || lastAnnouncedMissionId === targetId) return;
+
+  lastAnnouncedMissionId = targetId;
+  var script = allMissionsRadioScripts[targetId];
+
+  // Запасной поиск по названию миссии (если ID отличается)
+  if (!script && sectorState.currentMission && sectorState.currentMission.title) {
+    var t = sectorState.currentMission.title.toLowerCase();
+    if (t.indexOf('заря-9') !== -1 || t.indexOf('мертвый') !== -1 || t.indexOf('мёртвый') !== -1) {
+      script = allMissionsRadioScripts['polis_2'];
+    } else if (t.indexOf('цитадель') !== -1) {
+      script = allMissionsRadioScripts['citadel'];
+    }
+  }
+
+  if (!script) return;
+  for (var i = 0; i < script.length; i++) {
+    pushRadioMessage(script[i].speaker, script[i].color, script[i].text);
+  }
+};
+
+// ================= ЖЕЛЕЗНЫЙ ЗАПУСК ДИАЛОГОВ НА БАЗЕ (НЕЗАВИСИМЫЙ ОТ ПЕРЕХВАТЧИКОВ) =================
+var announcedNodesMap = {};
+
+setInterval(function() {
+  if (typeof inBaseMode === 'undefined' || !inBaseMode) return;
+  if (typeof sectorState === 'undefined' || !sectorState.nodes) return;
+
+  // 1. Проверяем, какая миссия была завершена последней
+  var targetId = (typeof lastCompletedNodeId !== 'undefined' && lastCompletedNodeId) ? lastCompletedNodeId : null;
+
+  // Если вы только что загрузили сохранение уже на базе — берем последнюю пройденную миссию из списка
+  if (!targetId) {
+    for (var i = sectorState.nodes.length - 1; i >= 0; i--) {
+      if (sectorState.nodes[i].cleared) {
+        targetId = sectorState.nodes[i].id;
+        break;
+      }
+    }
+  }
+
+  // 2. Если для этой миссии диалог ещё не проигрывался в этой сессии — запускаем его!
+  if (targetId && !announcedNodesMap[targetId]) {
+    announcedNodesMap[targetId] = true;
+    var script = (typeof allMissionsRadioScripts !== 'undefined') ? allMissionsRadioScripts[targetId] : null;
+    if (script && typeof pushRadioMessage === 'function') {
+      for (var j = 0; j < script.length; j++) {
+        pushRadioMessage(script[j].speaker, script[j].color, script[j].text);
+      }
+    }
+  }
+}, 500);
+
+// ================= ВОЗВРАТ НА БАЗУ ПРИ ПОРАЖЕНИИ (ВМЕСТО СБРОСА В НАЧАЛО) =================
+function returnToBaseOnDefeat() {
+  if (typeof restartBox !== 'undefined') restartBox.style.display = 'none';
+  if (typeof stopLaserSound === 'function') stopLaserSound();
+
+  gameOver = false;
+  inBaseMode = true;
+  enemies = [];
+  projectiles = [];
+  wrecks = [];
+  if (typeof obstacles !== 'undefined') obstacles = [];
+  if (typeof anomalies !== 'undefined') anomalies = [];
+  if (typeof archonBoss !== 'undefined') archonBoss = null;
+
+  // Загружаем последнее сохранённое состояние базы, технологий и улучшений «Перуна»
+  if (typeof loadGameProgress === 'function') {
+    loadGameProgress();
+  } else if (typeof enterBaseMode === 'function') {
+    enterBaseMode();
+  }
+
+  // Восстанавливаем полную прочность титана и убираем критический стресс
+  mech.hp = mech.maxHp;
+  mech.heat = 0;
+  mech.stress = 0;
+  if (typeof updateHUD === 'function') updateHUD();
+
+  sayOptimist("Аварийная капсула эвакуирована на Опорную Базу СОК! Запасной корпус ТГ-7 «Перун» подготовлен к вылету.");
+}
+
+// Подменяем текст и действие кнопки в окне поражения
+setInterval(function() {
+  if (typeof gameOver !== 'undefined' && gameOver && typeof restartBox !== 'undefined' && restartBox.style.display === 'block') {
+    var btns = restartBox.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.innerText.indexOf('ЗАПРОСИТЬ') !== -1 || b.getAttribute('onclick') === 'respawnMech()') {
+        b.innerText = '[ ВЕРНУТЬСЯ НА БАЗУ ]';
+        b.setAttribute('onclick', 'returnToBaseOnDefeat()');
+        b.onclick = returnToBaseOnDefeat;
+      }
+    }
+  }
+}, 150);
+
+// ================= ПРИНУДИТЕЛЬНЫЙ СПАВН НОВОЙ ВОЛНЫ КАЖДЫЕ 10 СЕКУНД В МИССИЯХ =================
+var missionWaveIntervalTicks = 0;
+
+// Сбрасываем таймер при каждом фактическом спавне волны (даже если она вызвана зачисткой прошлой)
+if (typeof spawnWave === 'function') {
+  var intervalResetSpawnHook = spawnWave;
+  spawnWave = function() {
+    missionWaveIntervalTicks = 0;
+    intervalResetSpawnHook();
+  };
+}
+
+// Считаем время в активном бою миссии; если прошло >= 10 секунд (600 кадров) — вызываем следующую волну
+var periodicWaveUpdateHook = update;
+update = function() {
+  periodicWaveUpdateHook();
+
+  var inActiveMission = (typeof inMainMenu === 'undefined' || !inMainMenu) &&
+                        (typeof inBaseMode === 'undefined' || !inBaseMode) &&
+                        (typeof isPaused === 'undefined' || !isPaused) &&
+                        !gameOver &&
+                        (typeof planetCleared === 'undefined' || !planetCleared);
+
+  if (!inActiveMission) return;
+
+  // Не вмешиваемся в особую оборону капсулы КИЧ и бой с финальным боссом «Архонт»
+  var m = (typeof sectorState !== 'undefined') ? sectorState.currentMission : null;
+  if (m && (m.type === 'story_kich' || m.id === 'citadel')) return;
+
+  if (typeof planetSpawnedCount !== 'undefined' && typeof planetTotalEnemies !== 'undefined' && planetSpawnedCount < planetTotalEnemies) {
+    missionWaveIntervalTicks++;
+    if (missionWaveIntervalTicks >= 600) { // 600 кадров = ровно 10 секунд
+      missionWaveIntervalTicks = 0;
+      if (typeof spawnWave === 'function') {
+        spawnWave();
+      }
+    }
+  }
+};
+
+// ================= ВИЗУАЛЬНАЯ КУЗНЯ ТГ-7 «ПЕРУН» (ВИД СПЕРЕДИ ПО ЧЕРТЕЖУ) =================
+function upgradeMechPart(key) {
+  if (typeof upgrades === 'undefined' || upgrades[key] >= 5) return;
+  var cost = (typeof getUpgradeCost === 'function') ? getUpgradeCost(key) : (250 + (upgrades[key] - 1) * 200);
+  if (mech.scrap < cost) return;
+
+  mech.scrap -= cost;
+  upgrades[key]++;
+
+  if (key === 'armor') {
+    mech.maxHp += 900;
+    mech.hp = Math.min(mech.maxHp, mech.hp + 900);
+  }
+
+  if (typeof playTone === 'function') playTone(260, 580, 0.3, 'triangle', 0.22);
+  if (typeof updateHUD === 'function') updateHUD();
+  if (typeof saveGameProgress === 'function') saveGameProgress();
+  renderVisualForge();
+}
+
+function renderVisualForge() {
+  var box = document.getElementById('upgrade-menu');
+  if (!box) return;
+
+  // Настраиваем просторное окно ангара под схему титана
+  box.style.width = '740px';
+  box.style.maxWidth = '96%';
+  box.style.padding = '16px 20px';
+  box.style.background = 'rgba(12, 17, 15, 0.97)';
+  box.style.border = '2px solid #4ade80';
+
+  var rLvl = upgrades.reactor || 1;
+  var aLvl = upgrades.armor || 1;
+  var gLvl = upgrades.railgun || 1;
+  var hLvl = upgrades.harvester || 1;
+
+  var rCost = (typeof getUpgradeCost === 'function') ? getUpgradeCost('reactor') : 250;
+  var aCost = (typeof getUpgradeCost === 'function') ? getUpgradeCost('armor') : 250;
+  var gCost = (typeof getUpgradeCost === 'function') ? getUpgradeCost('railgun') : 250;
+  var hCost = (typeof getUpgradeCost === 'function') ? getUpgradeCost('harvester') : 250;
+
+  // Векторный чертёж стоящего ТГ-7 «Перун» + выносные линии к блокам прокачки
+  var svgDiagram =
+    '<svg viewBox="0 0 700 410" style="width:100%; height:auto; display:block; background:#090d0b; border:1px solid #243b31;">' +
+      // Сетка ангара на фоне
+      '<defs>' +
+        '<pattern id="forgeGrid" width="25" height="25" patternUnits="userSpaceOnUse">' +
+          '<path d="M 25 0 L 0 0 0 25" fill="none" stroke="#14221b" stroke-width="1"/>' +
+        '</pattern>' +
+      '</defs>' +
+      '<rect width="700" height="410" fill="url(#forgeGrid)" />' +
+
+      // Опорная платформа ангара под ногами
+      '<line x1="40" y1="315" x2="430" y2="315" stroke="#2d4a3e" stroke-width="3" />' +
+
+      // ЗАДНИЕ ОПОРЫ (НОГИ) ПЕРУНА
+      '<path d="M 155 185 L 115 215 L 105 305 L 88 312 L 122 312 L 128 225 L 165 195 Z" fill="#1e293b" stroke="#475569" stroke-width="2"/>' +
+      '<path d="M 285 185 L 325 215 L 335 305 L 352 312 L 318 312 L 312 225 L 275 195 Z" fill="#1e293b" stroke="#475569" stroke-width="2"/>' +
+
+      // ПЕРЕДНИЕ МАССИВНЫЕ ОПОРЫ (НОГИ) С БРОНЕПЛИТАМИ
+      '<path d="M 135 175 L 78 210 L 65 312 L 42 314 L 86 314 L 96 222 L 145 190 Z" fill="#334155" stroke="#94a3b8" stroke-width="2.5"/>' +
+      '<path d="M 305 175 L 362 210 L 375 312 L 398 314 L 354 314 L 344 222 L 295 190 Z" fill="#334155" stroke="#94a3b8" stroke-width="2.5"/>' +
+      // Заклепки и шарниры на ногах
+      '<circle cx="85" cy="216" r="5" fill="#64748b"/><circle cx="355" cy="216" r="5" fill="#64748b"/>' +
+      '<circle cx="75" cy="265" r="3" fill="#94a3b8"/><circle cx="365" cy="265" r="3" fill="#94a3b8"/>' +
+
+      // ВЕРХНЯЯ ПУСКОВАЯ УСТАНОВКА МИНОМЁТА «ГРАД-М» (НА КРЫШЕ)
+      '<rect x="175" y="42" width="76" height="22" rx="3" fill="#334155" stroke="#94a3b8" stroke-width="2"/>' +
+      '<rect x="165" y="34" width="12" height="28" fill="#475569" stroke="#94a3b8" stroke-width="1.5"/>' +
+      '<circle cx="192" cy="53" r="6" fill="#ef4444" stroke="#fca5a5" stroke-width="1.5"/>' +
+      '<circle cx="213" cy="53" r="6" fill="#ef4444" stroke="#fca5a5" stroke-width="1.5"/>' +
+      '<circle cx="234" cy="53" r="6" fill="#ef4444" stroke="#fca5a5" stroke-width="1.5"/>' +
+
+      // ОСНОВНОЙ БРОНЕКОРПУС ТГ-7 «ПЕРУН» (толщина обводки растет с уровнем брони)
+      '<path d="M 142 85 Q 142 64 170 64 L 270 64 Q 298 64 298 85 L 304 185 L 136 185 Z" fill="#1e293b" stroke="#cbd5e1" stroke-width="' + (2 + aLvl * 0.8) + '"/>' +
+      // Усиленная правая бронеплита (узел брони)
+      '<rect x="284" y="78" width="22" height="98" rx="3" fill="#7f1d1d" stroke="#ef4444" stroke-width="2"/>' +
+      // Смотровая щель / сенсорный визор рубки и бронезаклепки
+      '<rect x="165" y="88" width="38" height="8" rx="2" fill="#0f172a" stroke="#64748b" stroke-width="1.5"/>' +
+      '<circle cx="215" cy="108" r="3" fill="#64748b"/><circle cx="185" cy="126" r="3" fill="#64748b"/><circle cx="235" cy="128" r="3" fill="#64748b"/>' +
+      // Боковой сенсор слева
+      '<polygon points="136,125 112,135 136,142" fill="#475569" stroke="#94a3b8" stroke-width="1.5"/>' +
+
+      // РЕАКТОР «ЗАРЯ-4» (оранжевый энергоблок справа на корпусе)
+      '<rect x="304" y="88" width="14" height="34" rx="3" fill="#f97316" stroke="#fde047" stroke-width="' + (1 + rLvl * 0.4) + '"/>' +
+
+      // РЕЛЬСОТРОН «ГРОМОБОЙ» (голубой ускоритель в нижней части корпуса)
+      '<rect x="212" y="142" width="76" height="24" rx="5" fill="#0c4a6e" stroke="#38bdf8" stroke-width="' + (2 + gLvl * 0.5) + '"/>' +
+      '<rect x="220" y="148" width="60" height="12" rx="2" fill="#7dd3fc" />' +
+
+      // КЛЕШНИ И АНКЕРНЫЙ БУР «ЖЕРЛА-3» ПОД ДНИЩЕМ
+      // Левая клешня
+      '<line x1="185" y1="185" x2="185" y2="225" stroke="#94a3b8" stroke-width="' + (3 + hLvl * 0.5) + '" stroke-dasharray="4,2"/>' +
+      '<path d="M 176 238 Q 176 224 185 224 Q 194 224 194 238" fill="none" stroke="#3b82f6" stroke-width="4"/>' +
+      '<line x1="176" y1="234" x2="176" y2="244" stroke="#ef4444" stroke-width="3"/>' +
+      '<line x1="194" y1="234" x2="194" y2="244" stroke="#ef4444" stroke-width="3"/>' +
+
+      // Центральный анкерный бур / шнек «Жерла-3»
+      '<rect x="208" y="185" x2="224" y2="202" fill="#334155" stroke="#94a3b8" stroke-width="1.5"/>' +
+      '<path d="M 216 202 L 212 216 L 220 228 L 213 240 L 218 254" fill="none" stroke="#cbd5e1" stroke-width="5" stroke-linecap="round"/>' +
+
+      // Правая клешня
+      '<line x1="248" y1="185" x2="248" y2="225" stroke="#94a3b8" stroke-width="' + (3 + hLvl * 0.5) + '" stroke-dasharray="4,2"/>' +
+      '<path d="M 239 238 Q 239 224 248 224 Q 257 224 257 238" fill="none" stroke="#3b82f6" stroke-width="4"/>' +
+      '<line x1="239" y1="234" x2="239" y2="244" stroke="#ef4444" stroke-width="3"/>' +
+      '<line x1="257" y1="234" x2="257" y2="244" stroke="#ef4444" stroke-width="3"/>' +
+
+      // ================= ВЫНОСНЫЕ ЛИНИИ ОТ УЗЛОВ К КАРТОЧКАМ ПРОКАЧКИ =================
+      // 1. Оранжевая линия -> Реактор Заря-4 (справа сверху)
+      '<polyline points="318,105 385,105 415,62 455,62" fill="none" stroke="#f97316" stroke-width="3" stroke-linecap="round"/>' +
+      '<circle cx="318" cy="105" r="4" fill="#f97316"/>' +
+
+      // 2. Красная линия -> Броня (справа по центру)
+      '<polyline points="306,142 395,142 455,155" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/>' +
+      '<circle cx="306" cy="142" r="4" fill="#ef4444"/>' +
+
+      // 3. Голубая линия -> Рельсотрон Громобой (справа снизу)
+      '<polyline points="288,162 345,235 455,250" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>' +
+      '<circle cx="288" cy="162" r="4" fill="#38bdf8"/>' +
+
+      // 4. Синие линии -> Клешни и Жерло-3 (снизу под роботом)
+      '<line x1="185" y1="252" x2="210" y2="295" stroke="#3b82f6" stroke-width="3" stroke-linecap="round"/>' +
+      '<line x1="216" y1="262" x2="225" y2="295" stroke="#3b82f6" stroke-width="3" stroke-linecap="round"/>' +
+      '<line x1="248" y1="252" x2="240" y2="295" stroke="#3b82f6" stroke-width="3" stroke-linecap="round"/>' +
+    '</svg>';
+
+  function makeCard(title, color, lvl, cost, key, extraStyle) {
+    var isMax = lvl >= 5;
+    var canBuy = !isMax && mech.scrap >= cost;
+    return (
+      '<div style="position:absolute; ' + extraStyle + ' background:rgba(17,24,22,0.94); border:1px solid ' + color + '; padding:7px 10px; width:215px; box-shadow:0 0 12px rgba(0,0,0,0.6);">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center;">' +
+          '<span style="color:' + color + '; font-weight:bold; font-size:11px;">' + title + '</span>' +
+          '<span style="display:inline-block; width:10px; height:10px; background:' + color + '; border-radius:2px;"></span>' +
+        '</div>' +
+        '<div style="color:#cbd5e1; font-size:11px; margin:3px 0;">УРОВЕНЬ: <b style="color:#fff;">' + lvl + ' / 5</b></div>' +
+        '<button onclick="upgradeMechPart(\'' + key + '\')" ' + (!canBuy ? 'disabled' : '') + ' style="margin:2px 0 0 0; padding:4px; text-align:center; font-size:11px; border-color:' + color + '; color:' + (isMax ? '#4ade80' : '#fff') + ';">' +
+          (isMax ? 'МАКС. МОДЕРНИЗАЦИЯ' : 'УЛУЧШИТЬ (' + cost + ' т)') +
+        '</button>' +
+      '</div>'
+    );
+  }
+
+  box.innerHTML =
+    '<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #2d4a3e; padding-bottom:8px; margin-bottom:10px;">' +
+      '<h2 style="color:#4ade80; margin:0; border:none; padding:0;">ИНЖЕНЕРНЫЙ ДОК «КУЗНЯ» // ТГ-7 «ПЕРУН»</h2>' +
+      '<span style="color:#fb923c; font-weight:bold; font-size:13px;">МЕТАЛЛ В БУНКЕРЕ: ' + mech.scrap + ' т</span>' +
+    '</div>' +
+    '<div style="position:relative; width:100%;">' +
+      svgDiagram +
+      // Карточка 1: Реактор Заря-4 (справа сверху)
+      makeCard('РЕАКТОР «ЗАРЯ-4»', '#f97316', rLvl, rCost, 'reactor', 'top:16px; right:14px;') +
+      // Карточка 2: Броня (справа по центру)
+      makeCard('БРОНЯ КОРПУСА', '#ef4444', aLvl, aCost, 'armor', 'top:114px; right:14px;') +
+      // Карточка 3: Рельсотрон Громобой (справа снизу)
+      makeCard('РЕЛЬСОТРОН «ГРОМОБОЙ»', '#38bdf8', gLvl, gCost, 'railgun', 'top:212px; right:14px;') +
+      // Карточка 4: Клешни и Жерло-3 (внизу под титаном)
+      makeCard('КЛЕШНИ И «ЖЕРЛО-3»', '#3b82f6', hLvl, hCost, 'harvester', 'bottom:10px; left:120px;') +
+    '</div>' +
+'[ ЗАКРЫТЬ ДОК «КУЗНЯ» (U) ]';
+}
+// Подключаем новый визуальный интерфейс к открытию «Кузни» (клавиша U и кнопка в HUD)
+if (typeof toggleUpgradeMenu === 'function') {
+var visualForgeToggleHook = toggleUpgradeMenu;
+toggleUpgradeMenu = function(show) {
+if (show) {
+renderVisualForge();
+}
+visualForgeToggleHook(show);
+if (show) {
+renderVisualForge();
+}
+};
+}
+
+// ================= ФИКС ПОДКЛЮЧЕНИЯ ВИЗУАЛЬНОЙ «КУЗНИ» К ОКНУ UPGRADE-OVERLAY =================
+function attachVisualForgeToRealModal() {
+  var overlay = document.getElementById('upgrade-overlay');
+  if (!overlay) {
+    // Запасной поиск любого открытого окна с заголовком «КУЗНЯ»
+    var allDivs = document.querySelectorAll('#game-container > div');
+    for (var i = 0; i < allDivs.length; i++) {
+      if (allDivs[i].innerText && allDivs[i].innerText.toUpperCase().indexOf('КУЗНЯ') !== -1) {
+        overlay = allDivs[i];
+        break;
+      }
+    }
+  }
+  if (!overlay) return;
+
+  // Находим внутреннюю карточку меню внутри затемненного фона
+  var innerCard = overlay.querySelector('div') || overlay;
+  innerCard.id = 'upgrade-menu';
+
+  if (typeof renderVisualForge === 'function') {
+    renderVisualForge();
+  }
+}
+
+// Перехватываем открытие «Кузни» (и по клавише U, и по кнопке в правой панели)
+if (typeof toggleUpgradeMenu === 'function') {
+  var realForgeHook = toggleUpgradeMenu;
+  toggleUpgradeMenu = function(show) {
+    realForgeHook(show);
+    if (show) {
+      attachVisualForgeToRealModal();
+    }
+  };
+}
+
+// Дополнительная страховка: если окно «Кузни» открылось напрямую через style.display
+setInterval(function() {
+  var ov = document.getElementById('upgrade-overlay');
+  if (ov && ov.style.display && ov.style.display !== 'none') {
+    if (!document.getElementById('upgrade-menu')) {
+      attachVisualForgeToRealModal();
+    }
+  }
+}, 150);
+
+// ================= ДЕТАЛИЗИРОВАННЫЕ ТУРЕЛИ (ОБШИВКА, БАШНЯ И ПОВОРОТНАЯ ПУШКА) =================
+var detailedTurretsDrawHook = draw;
+draw = function() {
+  detailedTurretsDrawHook();
+  if (typeof inBaseMode === 'undefined' || !inBaseMode) return;
+  if (typeof baseState === 'undefined' || !baseState.turrets) return;
+
+  ctx.save();
+  for (var i = 0; i < baseState.turrets.length; i++) {
+    var t = baseState.turrets[i];
+    if (!t.type) continue;
+
+    var isLaser = (t.type === 'laser');
+    var baseFill = isLaser ? 'rgba(239, 68, 68, 0.32)' : 'rgba(56, 189, 248, 0.32)';
+    var glowColor = isLaser ? '#ef4444' : '#38bdf8';
+    var coreColor = isLaser ? '#dc2626' : '#0284c7';
+    var barrelColor = isLaser ? '#ff1e1e' : '#1d4ed8';
+
+    // Определяем угол поворота пушки на ближайшего врага (или запоминаем последний угол)
+    var targetAng = (typeof t._aimAngle === 'number') ? t._aimAngle : -Math.PI / 2;
+    if (typeof enemies !== 'undefined' && enemies.length > 0) {
+      var closest = null;
+      var minDist = 420;
+      for (var j = 0; j < enemies.length; j++) {
+        var d = Math.hypot(enemies[j].x - t.x, enemies[j].y - t.y);
+        if (d < minDist) {
+          minDist = d;
+          closest = enemies[j];
+        }
+      }
+      if (closest) {
+        targetAng = Math.atan2(closest.y - t.y, closest.x - t.x);
+        t._aimAngle = targetAng;
+      }
+    }
+
+    ctx.save();
+    ctx.translate(t.x, t.y);
+
+    // 1. Внешняя бронеобшивка с цветным свечением (многоугольный кожух)
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    var sides = 8;
+    var outerR = 19;
+    for (var s = 0; s < sides; s++) {
+      var a = ((Math.PI * 2) / sides) * s + Math.PI / 8;
+      var px = Math.cos(a) * outerR;
+      var py = Math.sin(a) * outerR;
+      if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = baseFill;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#64748b'; // Серая стальная обшивка по контуру
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // 2. Центральная башня (круглый энергоузел)
+    ctx.beginPath();
+    ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = coreColor;
+    ctx.fill();
+    ctx.strokeStyle = glowColor;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 3. Поворотная пушка (ствол, направленный в сторону врага)
+    ctx.rotate(targetAng);
+    ctx.fillStyle = barrelColor;
+    ctx.strokeStyle = isLaser ? '#fca5a5' : '#93c5fd';
+    ctx.lineWidth = 1;
+
+    // Скругленный массивный ствол от центра башни за край обшивки
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(-2, -3.5, 24, 7, 3) : ctx.rect(-2, -3.5, 24, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+  ctx.restore();
+};
+
+// ================= НОВОЕ ГЛАВНОЕ МЕНЮ С ДЕТАЛИЗИРОВАННЫМ ТГ-7 «ПЕРУН» =================
+(function buildEpicMainMenu() {
+  var overlay = document.getElementById('main-menu-overlay');
+  if (!overlay) return;
+
+  var oldCard = overlay.querySelector('div');
+  if (!oldCard) return;
+
+  // Перестраиваем внутренний контейнер меню на две колонки: Слева мех во весь рост, справа панель запуска
+  overlay.style.background = 'radial-gradient(circle at 28% 50%, #10241b 0%, #060908 75%)';
+  overlay.style.padding = '16px';
+
+  var layoutWrapper = document.createElement('div');
+  layoutWrapper.style.cssText = 'display:flex; align-items:center; justify-content:space-between; width:1000px; max-width:98%; height:580px; max-height:94%; gap:20px; position:relative;';
+
+  // Левая колонка: Сцена с ТГ-7 «Перун» и живыми искрами от бурения металлолома
+  var mechStage = document.createElement('div');
+  mechStage.style.cssText = 'flex:1.15; height:100%; position:relative; display:flex; align-items:center; justify-content:center; overflow:hidden;';
+
+  mechStage.innerHTML =
+    '<svg viewBox="0 0 460 540" style="width:100%; height:100%; max-height:540px; display:block;">' +
+      '<defs>' +
+        '<radialGradient id="railGlow" cx="50%" cy="50%" r="50%">' +
+          '<stop offset="0%" stop-color="#38bdf8" stop-opacity="0.95"/>' +
+          '<stop offset="55%" stop-color="#0284c7" stop-opacity="0.45"/>' +
+          '<stop offset="100%" stop-color="#0284c7" stop-opacity="0"/>' +
+        '</radialGradient>' +
+        '<radialGradient id="laserGlow" cx="50%" cy="50%" r="50%">' +
+          '<stop offset="0%" stop-color="#ef4444" stop-opacity="0.95"/>' +
+          '<stop offset="60%" stop-color="#dc2626" stop-opacity="0.35"/>' +
+          '<stop offset="100%" stop-color="#dc2626" stop-opacity="0"/>' +
+        '</radialGradient>' +
+        '<pattern id="armorTex" width="8" height="8" patternUnits="userSpaceOnUse">' +
+          '<path d="M 8 0 L 0 0 0 8" fill="none" stroke="#224234" stroke-width="0.8"/>' +
+        '</pattern>' +
+      '</defs>' +
+
+      // Бетонная плита ангара внизу
+      '<polygon points="10,490 450,490 460,540 0,540" fill="#18221e" stroke="#2d4a3e" stroke-width="2"/>' +
+      '<line x1="15" y1="490" x2="445" y2="490" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.45"/>' +
+
+      // 2 ЗАДНИЕ ХОДОВЫЕ ОПОРЫ (в глубине за корпусом)
+      '<path d="M 155 245 L 125 275 L 118 430 L 98 442 L 145 442 L 148 290 L 175 260 Z" fill="#0d1713" stroke="#234234" stroke-width="2"/>' +
+      '<path d="M 305 245 L 335 275 L 342 430 L 362 442 L 315 442 L 312 290 L 285 260 Z" fill="#0d1713" stroke="#234234" stroke-width="2"/>' +
+
+      // КУЧА МЕТАЛЛОЛОМА НА БЕТОНЕ ПОД МЕХОМ (которую бурит Жерло-3)
+      '<polygon points="195,488 212,462 235,456 258,468 272,488" fill="#475569" stroke="#94a3b8" stroke-width="1.5"/>' +
+      '<polygon points="215,488 228,470 248,474 256,488" fill="#334155" stroke="#64748b" stroke-width="1"/>' +
+
+      // НИЖНИЙ УЗЕЛ «ЖЕРЛО-3»: КЛЕШНИ И ШНЕКОВЫЙ БУР
+      // Левая и правая манипуляторные клешни
+      '<path d="M 205 255 L 196 315 L 185 335 L 195 348" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round"/>' +
+      '<path d="M 255 255 L 264 315 L 275 335 L 265 348" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round"/>' +
+      // Центральный шнековый бур, уходящий прямо в кучу металлолома
+      '<rect x="223" y="255" width="14" height="30" fill="#1e293b" stroke="#64748b" stroke-width="1.5"/>' +
+      '<path d="M 230 285 L 222 305 L 238 325 L 222 345 L 238 365 L 222 385 L 238 405 L 224 425 L 234 445 L 230 462" fill="none" stroke="#94a3b8" stroke-width="7" stroke-linecap="round"/>' +
+      '<path d="M 230 285 L 222 305 L 238 325 L 222 345 L 238 365 L 222 385 L 238 405 L 224 425 L 234 445 L 230 462" fill="none" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="6,6"/>' +
+
+      // ВЕРХНЯЯ ПУСКОВАЯ УСТАНОВКА МИНОМЁТА «ГРАД-М» НА СПИНЕ
+      '<path d="M 185 68 L 195 44 L 265 44 L 275 68 Z" fill="#162620" stroke="#3c6e57" stroke-width="2"/>' +
+      '<circle cx="210" cy="56" r="6" fill="#7f1d1d" stroke="#ef4444" stroke-width="2"/>' +
+      '<circle cx="230" cy="56" r="6" fill="#7f1d1d" stroke="#ef4444" stroke-width="2"/>' +
+      '<circle cx="250" cy="56" r="6" fill="#7f1d1d" stroke="#ef4444" stroke-width="2"/>' +
+
+      // ОСНОВНОЙ БРОНЕКОРПУС ТГ-7 «ПЕРУН» (вид спереди, реактор сзади и скрыт)
+      '<polygon points="168,78 195,64 265,64 292,78 304,175 282,255 178,255 156,175" fill="#13221c" stroke="#3c6e57" stroke-width="2.5"/>' +
+      '<polygon points="168,78 195,64 265,64 292,78 304,175 282,255 178,255 156,175" fill="url(#armorTex)"/>' +
+      // Центральный бронещиток рубки и сенсорная оптика
+      '<polygon points="195,88 265,88 275,165 255,205 205,205 185,165" fill="#192e25" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.7"/>' +
+      '<rect x="206" y="102" width="48" height="10" rx="2" fill="#09120e" stroke="#4ade80" stroke-width="1.5"/>' +
+      '<circle cx="230" cy="148" r="24" fill="#0d1a14" stroke="#3c6e57" stroke-width="3"/>' +
+      '<circle cx="230" cy="148" r="14" fill="#162b22" stroke="#4ade80" stroke-width="1" stroke-opacity="0.5"/>' +
+
+      // 2 ПЕРЕДНИЕ МАССИВНЫЕ ХОДОВЫЕ ОПОРЫ (на первом плане)
+      // Левая передняя нога
+      '<polygon points="162,215 110,248 92,350 118,355 135,270 176,245" fill="#162820" stroke="#3c6e57" stroke-width="2.5"/>' +
+      '<polygon points="92,350 80,468 58,488 128,488 118,468 118,355" fill="#13221c" stroke="#3c6e57" stroke-width="2.5"/>' +
+      '<circle cx="112" cy="256" r="9" fill="#0d1713" stroke="#4ade80" stroke-width="1.5"/>' +
+      '<circle cx="105" cy="352" r="8" fill="#0d1713" stroke="#4ade80" stroke-width="1.5"/>' +
+
+      // Правая передняя нога
+      '<polygon points="298,215 350,248 368,350 342,355 325,270 284,245" fill="#162820" stroke="#3c6e57" stroke-width="2.5"/>' +
+      '<polygon points="368,350 380,468 402,488 332,488 342,468 342,355" fill="#13221c" stroke="#3c6e57" stroke-width="2.5"/>' +
+      '<circle cx="348" cy="256" r="9" fill="#0d1713" stroke="#4ade80" stroke-width="1.5"/>' +
+      '<circle cx="355" cy="352" r="8" fill="#0d1713" stroke="#4ade80" stroke-width="1.5"/>' +
+
+      // ЛЕВАЯ РУКА: РЕЛЬСОТРОН «ГРОМОБОЙ» (голубой свет просвечивает сквозь металл + синее дуло)
+      '<polygon points="158,108 112,126 88,215 118,225 142,150 162,142" fill="#162820" stroke="#3c6e57" stroke-width="2.5"/>' +
+      // Массивный кожух рельсотрона
+      '<polygon points="84,210 124,220 112,305 66,295" fill="#12232b" stroke="#38bdf8" stroke-width="2"/>' +
+      // Прорези в металле рельсотрона, сквозь которые просвечивает голубой заряд!
+      '<line x1="88" y1="232" x2="112" y2="238" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>' +
+      '<line x1="84" y1="248" x2="109" y2="254" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>' +
+      '<line x1="80" y1="264" x2="106" y2="270" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>' +
+      // Ореол голубого света сквозь броню и из дула рельсотрона
+      '<circle cx="94" cy="260" r="34" fill="url(#railGlow)"/>' +
+      '<ellipse cx="88" cy="301" rx="14" ry="8" transform="rotate(14 88 301)" fill="#0c4a6e" stroke="#38bdf8" stroke-width="2.5"/>' +
+      '<circle cx="88" cy="301" r="7" fill="#7dd3fc"/>' +
+      '<circle cx="88" cy="301" r="28" fill="url(#railGlow)"/>' +
+
+      // ПРАВАЯ РУКА: ЛАЗЕР «ВЫЖИГ» (глухой кожух без просветов, только красный свет из дула)
+      '<polygon points="302,108 348,126 372,215 342,225 318,150 298,142" fill="#162820" stroke="#3c6e57" stroke-width="2.5"/>' +
+      // Глухой бронированный кожух лазера (ничего не просвечивает)
+      '<polygon points="336,220 376,210 394,295 348,305" fill="#182620" stroke="#3c6e57" stroke-width="2.5"/>' +
+      // Дуло лазера и красный луч/свечение из сопла
+      '<ellipse cx="372" cy="301" rx="13" ry="7" transform="rotate(-14 372 301)" fill="#450a0a" stroke="#ef4444" stroke-width="2"/>' +
+      '<circle cx="372" cy="301" r="6" fill="#ff2a2a"/>' +
+      '<polygon points="367,303 377,303 386,355 366,355" fill="url(#laserGlow)"/>' +
+      '<circle cx="372" cy="304" r="22" fill="url(#laserGlow)"/>' +
+    '</svg>' +
+    '<canvas id="menu-sparks-canvas" width="460" height="540" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;"></canvas>';
+
+  // Правая колонка: Оригинальная карточка управления и запуска операции
+  oldCard.style.flex = '1';
+  oldCard.style.maxWidth = '480px';
+  oldCard.style.margin = '0';
+  oldCard.style.background = 'rgba(13, 20, 17, 0.92)';
+  oldCard.style.border = '1px solid #2d4a3e';
+  oldCard.style.boxShadow = '0 0 30px rgba(0, 0, 0, 0.75)';
+
+  layoutWrapper.appendChild(mechStage);
+  layoutWrapper.appendChild(oldCard);
+  overlay.innerHTML = '';
+  overlay.appendChild(layoutWrapper);
+
+  // Анимация живых искр от бурения металлолома под титаном в главном меню
+  var sparkCanvas = document.getElementById('menu-sparks-canvas');
+  var sCtx = sparkCanvas ? sparkCanvas.getContext('2d') : null;
+  var menuSparks = [];
+
+  setInterval(function() {
+    if (!sCtx || overlay.style.display === 'none') return;
+    sCtx.clearRect(0, 0, 460, 540);
+
+    // Рождаем новые искры в точке касания бура и металлолома (x: 230, y: 462)
+    for (var n = 0; n < 2; n++) {
+      menuSparks.push({
+        x: 230 + (Math.random() - 0.5) * 10,
+        y: 462,
+        vx: (Math.random() - 0.5) * 5.5,
+        vy: -1.5 - Math.random() * 4.5,
+        life: 18 + Math.random() * 14
+      });
+    }
+
+    for (var i = menuSparks.length - 1; i >= 0; i--) {
+      var sp = menuSparks[i];
+      sp.x += sp.vx;
+      sp.y += sp.vy;
+      sp.vy += 0.25; // Гравитация искр
+      sp.life--;
+
+      sCtx.fillStyle = sp.life > 12 ? '#fde047' : '#fb923c';
+      sCtx.fillRect(sp.x, sp.y, 2.5, 2.5);
+
+      if (sp.life <= 0 || sp.y > 490) {
+        menuSparks.splice(i, 1);
+      }
+    }
+  }, 35);
+})();
+
+// ================= ДЕТАЛИЗИРОВАННАЯ ОТРИСОВКА ТГ-7 «ПЕРУН» В БОЮ (ВИД СВЕРХУ) =================
+var mechWalkCycle = 0;
+
+var epicMechDrawHook = draw;
+draw = function() {
+  epicMechDrawHook();
+  if ((typeof inMainMenu !== 'undefined' && inMainMenu) || gameOver) return;
+
+  // Считаем шаг анимации ног при движении титана
+  var isMoving = !mech.anchored && (Math.abs(mech.vx || 0) > 0.1 || Math.abs(mech.vy || 0) > 0.1);
+  if (isMoving) {
+    mechWalkCycle += 0.18;
+  }
+
+  // Маскируем старые квадратики под бетонный фон и рисуем новую модель
+  ctx.save();
+  ctx.translate(mech.x, mech.y);
+
+  // Очищаем зону старого квадратного корпуса под цвет плитки
+  ctx.beginPath();
+  ctx.arc(0, 0, mech.radius + 11, 0, Math.PI * 2);
+  ctx.fillStyle = '#262928';
+  ctx.fill();
+
+  // Восстанавливаем тонкую сетку плит под мехом, чтобы не было «заплатки»
+  ctx.strokeStyle = '#1b1e1d';
+  ctx.lineWidth = 1;
+  var gridStep = 50;
+  var startX = -((mech.x % gridStep));
+  var startY = -((mech.y % gridStep));
+  for (var gx = startX - gridStep; gx <= gridStep; gx += gridStep) {
+    if (Math.abs(gx) < mech.radius + 10) {
+      ctx.beginPath(); ctx.moveTo(gx, -mech.radius - 8); ctx.lineTo(gx, mech.radius + 8); ctx.stroke();
+    }
+  }
+  for (var gy = startY - gridStep; gy <= gridStep; gy += gridStep) {
+    if (Math.abs(gy) < mech.radius + 10) {
+      ctx.beginPath(); ctx.moveTo(-mech.radius - 8, gy); ctx.lineTo(mech.radius + 8, gy); ctx.stroke();
+    }
+  }
+
+  var bodyAng = mech.bodyAngle || 0;
+  var aimAng = Math.atan2((typeof mouse !== 'undefined' ? mouse.y : mech.y) - mech.y, (typeof mouse !== 'undefined' ? mouse.x : mech.x) - mech.x);
+
+  // ---------------- 1. 4 ШАГАЮЩИЕ ОПОРЫ (НОГИ) И АНКЕРНЫЕ СВАИ ----------------
+  ctx.save();
+  ctx.rotate(bodyAng);
+
+  var legOffsets = [
+    { x: 17, y: -18, phase: 0 },          // Передняя левая
+    { x: 17, y: 18, phase: Math.PI },     // Передняя правая
+    { x: -17, y: -18, phase: Math.PI },   // Задняя левая
+    { x: -17, y: 18, phase: 0 }           // Задняя правая
+  ];
+
+  for (var i = 0; i < legOffsets.length; i++) {
+    var leg = legOffsets[i];
+    var stepShift = isMoving ? Math.sin(mechWalkCycle + leg.phase) * 4.5 : 0;
+    var lx = leg.x + stepShift;
+    var ly = leg.y;
+
+    // Гидравлический привод от корпуса к опоре
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(leg.x * 0.5, leg.y * 0.55);
+    ctx.lineTo(lx, ly);
+    ctx.stroke();
+
+    // Бронированный башмак опоры
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = mech.anchored ? '#fb923c' : '#94a3b8';
+    ctx.lineWidth = mech.anchored ? 2 : 1.5;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Вбитые в бетон сваи при Якорном режиме (Пробел)
+    if (mech.anchored) {
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // ---------------- 2. ОСНОВНОЙ ВОСЬМИУГОЛЬНЫЙ БРОНЕКОРПУС ----------------
+  ctx.fillStyle = '#2d3733';
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(21, -11);
+  ctx.lineTo(21, 11);
+  ctx.lineTo(12, 18);
+  ctx.lineTo(-16, 18);
+  ctx.lineTo(-22, 11);
+  ctx.lineTo(-22, -11);
+  ctx.lineTo(-16, -18);
+  ctx.lineTo(12, -18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Внутренние бронеплиты и передний смотровой визор рубки
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-12, -12, 24, 24);
+
+  // Передний визор пилота
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(14, -7, 4, 14);
+  ctx.fillStyle = '#4ade80';
+  ctx.fillRect(15, -5, 2, 10);
+
+  // ---------------- 3. ЗАДНИЙ РЕАКТОР «ЗАРЯ-4» (СВЕЧЕНИЕ ОТ НАГРЕВА) ----------------
+  var heatRatio = Math.min(1, (mech.heat || 0) / 100);
+  var reactorColor = heatRatio > 0.75 ? '#ef4444' : (heatRatio > 0.4 ? '#f97316' : '#fb923c');
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-24, -9, 7, 18);
+  ctx.fillStyle = reactorColor;
+  ctx.shadowColor = reactorColor;
+  ctx.shadowBlur = 8 + heatRatio * 8;
+  ctx.fillRect(-23, -7, 5, 14);
+  ctx.shadowBlur = 0;
+
+  ctx.restore(); // Конец вращения корпуса
+
+  // ---------------- 4. ПОВОРОТНАЯ БАШНЯ И ВООРУЖЕНИЕ (СЛЕДЯТ ЗА КУРСОРОМ) ----------------
+  ctx.save();
+  ctx.rotate(aimAng);
+
+  // ПРАВЫЙ МАНИПУЛЯТОР: РЕЛЬСОТРОН «ГРОМОБОЙ» (просвечивающий голубой заряд)
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.8;
+  ctx.fillRect(2, 13, 28, 7);
+  ctx.strokeRect(2, 13, 28, 7);
+  // Голубой светящийся сердечник рельсотрона между направляющими
+  ctx.fillStyle = '#7dd3fc';
+  ctx.shadowColor = '#38bdf8';
+  ctx.shadowBlur = 6;
+  ctx.fillRect(6, 15.5, 22, 2);
+  ctx.shadowBlur = 0;
+
+  // ЛЕВЫЙ МАНИПУЛЯТОР: ЛАЗЕР «ВЫЖИГ» (глухой корпус + красное сопло)
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1.6;
+  ctx.fillRect(2, -20, 24, 6.5);
+  ctx.strokeRect(2, -20, 24, 6.5);
+  // Красный излучатель на конце ствола
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(24, -19, 4, 4.5);
+
+  // ЦЕНТРАЛЬНАЯ ВЕРХНЯЯ БАШНЯ С МИНОМЕТОМ «ГРАД-М»
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Блок пусковых шахт «Град-М» на башне (показывает оставшиеся ракеты!)
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-7, -6, 11, 12);
+  var ammoCount = mech.gradAmmo || 0;
+  for (var mIdx = 0; mIdx < 3; mIdx++) {
+    ctx.fillStyle = (mIdx < ammoCount) ? '#ef4444' : '#334155';
+    ctx.beginPath();
+    ctx.arc(-1.5, -3.5 + mIdx * 3.5, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore(); // Конец вращения башни
+
+  // ---------------- 5. ЭНЕРГОЩИТ «ПЕЛЕНА» (ЕСЛИ ВКЛЮЧЕН НА Q) ----------------
+  if (mech.shieldTimer > 0) {
+    ctx.beginPath();
+    ctx.arc(0, 0, mech.radius + 11, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+};
+
+// ================= ПРОБИТИЕ ЭНЕРГОЩИТА «ПЕЛЕНА» ПО УРОНУ И ПРИ 100% ПЕРЕГРЕВЕ =================
+mech.shieldIntegrity = 0;
+mech.maxShieldIntegrity = 1200;
+
+function breakEnergyShield(reasonText) {
+  mech.shieldTimer = 0;
+  mech.shieldIntegrity = 0;
+  if (typeof createParticles === 'function') {
+    createParticles(mech.x, mech.y, '#38bdf8', 28);
+  }
+  if (typeof playTone === 'function') {
+    playTone(420, 95, 0.45, 'sawtooth', 0.25);
+  }
+  sayOptimist(reasonText, true);
+}
+
+var shieldBreakUpdateHook = update;
+update = function() {
+  var prevTimer = mech.shieldTimer || 0;
+
+  // Если щит активен — перехватываем вражеские снаряды до того, как базовый код просто удалит их без учёта прочности
+  if (prevTimer > 0 && typeof projectiles !== 'undefined' && !gameOver && !isPaused) {
+    for (var i = projectiles.length - 1; i >= 0; i--) {
+      var p = projectiles[i];
+      if (p.type === 'enemy') {
+        var dist = Math.hypot(p.x - mech.x, p.y - mech.y);
+        if (dist <= mech.radius + 13) {
+          var dmg = p.damage || 35;
+          mech.shieldIntegrity -= dmg;
+          if (typeof createParticles === 'function') {
+            createParticles(p.x, p.y, '#38bdf8', 5);
+          }
+          projectiles.splice(i, 1);
+
+          if (mech.shieldIntegrity <= 0) {
+            breakEnergyShield("КРИТИЧЕСКАЯ ПЕРЕГРУЗКА! Плотный огонь противника пробил энергощит «Пелена»!");
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  shieldBreakUpdateHook();
+
+  var curTimer = mech.shieldTimer || 0;
+
+  // Если игрок только что включил щит на клавишу Q — заряжаем его полную ёмкость (1200 единиц)
+  if (prevTimer <= 0 && curTimer > 0) {
+    mech.shieldIntegrity = mech.maxShieldIntegrity;
+  }
+
+  // Если щит активен, но перегрев конденсаторов достиг 100% — аварийно сбрасываем щит
+  if (curTimer > 0 && (mech.heat || 0) >= 93) {
+    breakEnergyShield("ПЕРЕГРЕВ КОНДЕНСАТОРОВ 93%! Питание энергощита «Пелена» аварийно отключено!");
+  }
+};
+
+// Визуально показываем состояние щита: при сильном истощении барьер начинает мигать и становится тоньше
+var shieldVisualHook = draw;
+draw = function() {
+  shieldVisualHook();
+  if ((typeof inMainMenu !== 'undefined' && inMainMenu) || gameOver) return;
+
+  if ((mech.shieldTimer || 0) > 0 && mech.shieldIntegrity > 0) {
+    var ratio = mech.shieldIntegrity / mech.maxShieldIntegrity;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(mech.x, mech.y, mech.radius + 11, 0, Math.PI * 2);
+    if (ratio < 0.35) {
+      // Критически истощённый щит мигает тревожным голубо-оранжевым контуром
+      ctx.strokeStyle = (Math.floor(Date.now() / 90) % 2 === 0) ? 'rgba(251, 146, 60, 0.85)' : 'rgba(56, 189, 248, 0.35)';
+      ctx.lineWidth = 1.5;
+    } else {
+      ctx.strokeStyle = 'rgba(56, 189, 248, ' + (0.35 + ratio * 0.5) + ')';
+      ctx.lineWidth = 1.5 + ratio * 2;
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+};
+
+// ================= КНОПКА «НОВАЯ ИГРА» И ОКНО ВЫБОРА ПРОТОКОЛА ОПЕРАЦИИ (ИСПРАВЛЕНО) =================
+(function setupNewGameProtocolModal() {
+  var overlay = document.getElementById('main-menu-overlay');
+  if (!overlay) return;
+
+  var startBtn = overlay.querySelector('button[onclick="startBattle()"]');
+  if (!startBtn) return;
+
+  // 1. Создаем отдельное модальное окно выбора сложности («Выберите протокол операции»)
+  var protocolModal = document.createElement('div');
+  protocolModal.id = 'protocol-select-overlay';
+  protocolModal.style.cssText = 'display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(7,10,9,0.95); justify-content:center; align-items:center; z-index:270; padding:20px; box-sizing:border-box;';
+
+  protocolModal.innerHTML =
+    '<div style="border:2px solid #4ade80; background:#111614; padding:24px 28px; width:500px; max-width:95%; text-align:center; box-shadow:0 0 35px rgba(74,222,128,0.25);">' +
+      '<h2 style="color:#4ade80; border-bottom:1px solid #2d4a3e; margin-top:0; padding-bottom:10px;">ВЫБЕРИТЕ ПРОТОКОЛ ОПЕРАЦИИ</h2>' +
+      '<p style="color:#a8d5ba; font-size:12px; margin-bottom:16px;">Определите уровень угрозы и стартовый запас прочности ТГ-7 «Перун» для новой кампании:</p>' +
+      '<div style="display:flex; flex-direction:column; gap:10px; margin-bottom:18px;">' +
+        '<button onclick="launchNewCampaignWithDiff(\'easy\')" style="text-align:left; padding:12px 14px; border-color:#4ade80; background:#171f1c;">' +
+          '<div style="color:#4ade80; font-weight:bold; font-size:13px;">[ ПОЛИГОН ] — 6000 HP / 300 т металла</div>' +
+          '<div style="color:#cbd5e1; font-size:11px; margin-top:3px;">Усиленная броня и увеличенный стартовый резерв для комфортного прохождения.</div>' +
+        '</button>' +
+        '<button onclick="launchNewCampaignWithDiff(\'normal\')" style="text-align:left; padding:12px 14px; border-color:#fb923c; background:#171f1c;">' +
+          '<div style="color:#fb923c; font-weight:bold; font-size:13px;">[ ДЕЖУРСТВО ] — 4500 HP / 150 т металла</div>' +
+          '<div style="color:#cbd5e1; font-size:11px; margin-top:3px;">Стандартный боевой регламент СОК. Сбалансированная сложность.</div>' +
+        '</button>' +
+        '<button onclick="launchNewCampaignWithDiff(\'hard\')" style="text-align:left; padding:12px 14px; border-color:#ef4444; background:#171f1c;">' +
+          '<div style="color:#ef4444; font-weight:bold; font-size:13px;">[ ПРОРЫВ ] — 2500 HP / 50 т металла</div>' +
+          '<div style="color:#cbd5e1; font-size:11px; margin-top:3px;">Экстремальный режим для опытных пилотов. Минимум брони и ресурсов на старте.</div>' +
+        '</button>' +
+      '</div>' +
+      '<button onclick="closeProtocolModal()" style="text-align:center; padding:8px; border-color:#64748b; color:#94a3b8; font-size:12px;">[ ОТМЕНА // ВЕРНУТЬСЯ В МЕНЮ ]</button>' +
+    '</div>';
+
+  document.getElementById('game-container').appendChild(protocolModal);
+
+  // 2. Прячем только строку кнопок выбора сложности (selectDiff) и её заголовок
+  var diffBtn = overlay.querySelector('button[onclick*="selectDiff"]');
+  if (diffBtn && diffBtn.parentElement) {
+    var diffRow = diffBtn.parentElement;
+    if (diffRow.previousElementSibling) {
+      diffRow.previousElementSibling.style.display = 'none';
+    }
+    diffRow.style.display = 'none';
+  }
+
+  // 3. Переименовываем кнопку запуска в «[ НОВАЯ ИГРА ]» и привязываем открытие окна протокола
+  startBtn.innerText = '[ НОВАЯ ИГРА ]';
+  startBtn.setAttribute('onclick', 'openProtocolModal()');
+  startBtn.onclick = openProtocolModal;
+})();
+
+function openProtocolModal() {
+  var modal = document.getElementById('protocol-select-overlay');
+  if (modal) modal.style.display = 'flex';
+}
+
+function closeProtocolModal() {
+  var modal = document.getElementById('protocol-select-overlay');
+  if (modal) modal.style.display = 'none';
+}
+
+function launchNewCampaignWithDiff(diffKey) {
+  closeProtocolModal();
+  if (typeof selectDiff === 'function') {
+    selectDiff(diffKey);
+  }
+  if (typeof startBattle === 'function') {
+    startBattle();
+  }
+}
+
+// ================= ЖИВАЯ АНИМАЦИЯ ШАГА 4 ОПОР ТГ-7 «ПЕРУН» (ЧИСТАЯ ВЕРСИЯ) =================
+var lastMechX = null;
+var lastMechY = null;
+var realWalkPhase = 0;
+var stepSoundCooldown = 0;
+
+var animatedLegsDrawHook = draw;
+draw = function() {
+  var movedDist = 0;
+  if (typeof mech !== 'undefined' && mech) {
+    if (lastMechX !== null && lastMechY !== null) {
+      movedDist = Math.hypot(mech.x - lastMechX, mech.y - lastMechY);
+    }
+    lastMechX = mech.x;
+    lastMechY = mech.y;
+  }
+
+  if (movedDist > 0.25 && !mech.anchored) {
+    realWalkPhase += movedDist * 0.14;
+    mech.vx = 1;
+    mech.vy = 1;
+    mechWalkCycle = realWalkPhase;
+
+    if (stepSoundCooldown > 0) {
+      stepSoundCooldown--;
+    } else if (typeof playNoise === 'function') {
+      playNoise(0.05, 0.045);
+      stepSoundCooldown = 18;
+    }
+  } else {
+    mech.vx = 0;
+    mech.vy = 0;
+  }
+
+  animatedLegsDrawHook();
+
+  if ((typeof inMainMenu !== 'undefined' && inMainMenu) || gameOver || mech.anchored) return;
+  if (movedDist > 0.25) {
+    ctx.save();
+    ctx.translate(mech.x, mech.y);
+    ctx.rotate(mech.bodyAngle || 0);
+
+    var legs = [
+      { x: 17, y: -18, phase: 0 },
+      { x: 17, y: 18, phase: Math.PI },
+      { x: -17, y: -18, phase: Math.PI },
+      { x: -17, y: 18, phase: 0 }
+    ];
+
+    for (var i = 0; i < legs.length; i++) {
+      var l = legs[i];
+      var lift = Math.sin(realWalkPhase + l.phase);
+      if (lift > 0.1) {
+        var lx = l.x + lift * 6.5;
+        var ly = l.y;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 7.5 + lift * 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#475569';
+        ctx.fill();
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+};
+
+// ================= ПЛАВНЫЙ ПОВОРОТ КОРПУСА И НОГ ПО НАПРАВЛЕНИЮ ДВИЖЕНИЯ (WASD) =================
+var prevBodyTurnX = null;
+var prevBodyTurnY = null;
+
+var bodyTurnUpdateHook = update;
+update = function() {
+  if (typeof mech !== 'undefined' && mech) {
+    if (prevBodyTurnX === null) {
+      prevBodyTurnX = mech.x;
+      prevBodyTurnY = mech.y;
+    }
+  }
+
+  bodyTurnUpdateHook();
+
+  if (typeof mech !== 'undefined' && mech && !mech.anchored && !gameOver && (typeof isPaused === 'undefined' || !isPaused)) {
+    var dx = mech.x - prevBodyTurnX;
+    var dy = mech.y - prevBodyTurnY;
+    var dist = Math.hypot(dx, dy);
+
+    if (dist > 0.25) {
+      var targetAngle = Math.atan2(dy, dx);
+      var currentAngle = mech.bodyAngle || 0;
+
+      // Вычисляем кратчайший угол разворота корпуса
+      var diff = targetAngle - currentAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      // Плавно поворачиваем корпус, 4 опоры и реактор в сторону хода
+      mech.bodyAngle = currentAngle + diff * 0.16;
+    }
+
+    prevBodyTurnX = mech.x;
+    prevBodyTurnY = mech.y;
+  }
+};
+
+// ================= ГЛАВА 2 (БЛОК 1): СИСТЕМА МЕДАЛЕЙ-ДОСТИЖЕНИЙ =================
+var MEDALS_SAVE_KEY = 'perun_medals_v1';
+
+var medalsCatalog = [
+  { id: 'katyusha', title: 'Катюша', desc: 'уничтожить 10 врагов залпом миномёта за 1 бой', unlocked: false },
+  { id: 'citadel_base', title: 'Боевой цитадель', desc: 'улучшить всю базу до максимума', unlocked: false },
+  { id: 'prepared', title: 'Подготовиться как следует', desc: 'Улучшить Перуна на максимум ещё на базе', unlocked: false },
+  { id: 'archon_kill', title: 'Ты сильный, я опытный', desc: 'уничтожить Архонта', unlocked: false },
+  { id: 'pierce_five', title: 'Врагов много, снаряд один', desc: 'Пробить 5 врагов одним выстрелом рельсотрона', unlocked: false },
+  { id: 'rail_tempo', title: 'Рельсотрон успевает, платформу качает', desc: 'Сделать 5 выстрелов рельсотрона за 5 секунд', unlocked: false }
+];
+
+try {
+  var savedMedals = localStorage.getItem(MEDALS_SAVE_KEY);
+  if (savedMedals) {
+    var unlockedList = JSON.parse(savedMedals);
+    for (var i = 0; i < medalsCatalog.length; i++) {
+      if (unlockedList.indexOf(medalsCatalog[i].id) !== -1) {
+        medalsCatalog[i].unlocked = true;
+      }
+    }
+  }
+} catch (e) {}
+
+function saveMedalsState() {
+  try {
+    var list = medalsCatalog.filter(function(m) { return m.unlocked; }).map(function(m) { return m.id; });
+    localStorage.setItem(MEDALS_SAVE_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+function unlockMedal(id) {
+  for (var i = 0; i < medalsCatalog.length; i++) {
+    if (medalsCatalog[i].id === id && !medalsCatalog[i].unlocked) {
+      medalsCatalog[i].unlocked = true;
+      saveMedalsState();
+      if (typeof playTone === 'function') playTone(440, 880, 0.45, 'triangle', 0.25);
+      if (typeof pushRadioMessage === 'function') {
+        pushRadioMessage('НАГРАДНОЙ ОТДЕЛ СОК', '#facc15', 'ПОЛУЧЕНА МЕДАЛЬ: «' + medalsCatalog[i].title + '»!');
+      }
+      break;
+    }
+  }
+}
+
+// Окно «Медали-достижения» по вашему рисунку (со скроллом)
+var medalsOverlay = document.createElement('div');
+medalsOverlay.id = 'medals-overlay';
+medalsOverlay.style.cssText = 'display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(7,10,9,0.95); justify-content:center; align-items:center; z-index:280; padding:20px; box-sizing:border-box;';
+document.getElementById('game-container').appendChild(medalsOverlay);
+
+function toggleMedalsMenu(show) {
+  if (!show) {
+    medalsOverlay.style.display = 'none';
+    return;
+  }
+  var listHtml = '';
+  for (var i = 0; i < medalsCatalog.length; i++) {
+    var m = medalsCatalog[i];
+    var statusBadge = m.unlocked
+      ? '<span style="color:#facc15; font-weight:bold;">[ПОЛУЧЕНА]</span>'
+      : '<span style="color:#64748b;">[НЕ ПОЛУЧЕНА]</span>';
+    listHtml +=
+      '<div style="padding:12px 10px; border-bottom:1px solid #243b31; opacity:' + (m.unlocked ? '1' : '0.58') + ';">' +
+        '<div style="text-align:center; font-weight:bold; font-size:14px; color:' + (m.unlocked ? '#facc15' : '#cbd5e1') + '; margin-bottom:4px;">' +
+          m.title + ' ' + statusBadge +
+        '</div>' +
+        '<div style="text-align:left; font-size:12px; color:#a8d5ba;">' + m.desc + '</div>' +
+      '</div>';
+  }
+
+  medalsOverlay.innerHTML =
+    '<div style="border:2px solid #cbd5e1; background:#111614; padding:18px 22px; width:560px; max-width:95%; max-height:85%; display:flex; flex-direction:column;">' +
+      '<div style="text-align:center; font-weight:bold; font-size:16px; color:#fff; border-bottom:1px solid #2d4a3e; padding-bottom:10px; margin-bottom:6px;">' +
+        'медали-достижения' +
+      '</div>' +
+      '<div style="overflow-y:auto; flex:1; padding-right:8px;">' + listHtml + '</div>' +
+      '<button onclick="toggleMedalsMenu(false)" style="text-align:center; margin-top:12px; background:#1e293b; border:1px solid #cbd5e1; color:#fff; padding:8px;">[ ЗАКРЫТЬ ]</button>' +
+    '</div>';
+  medalsOverlay.style.display = 'flex';
+}
+
+// Кнопка [ МЕДАЛИ ] в правом верхнем углу экрана игры
+var topRightMedalsBtn = document.createElement('button');
+topRightMedalsBtn.id = 'btn-top-right-medals';
+topRightMedalsBtn.innerText = 'МЕДАЛИ';
+topRightMedalsBtn.style.cssText = 'position:absolute; top:10px; right:12px; width:auto; margin:0; padding:5px 12px; font-size:11px; font-weight:bold; background:rgba(17,22,20,0.9); border:1px solid #facc15; color:#facc15; z-index:215; cursor:pointer;';
+topRightMedalsBtn.onclick = function() { toggleMedalsMenu(true); };
+document.getElementById('game-container').appendChild(topRightMedalsBtn);
+
+// Трекеры условий медалей в реальном времени
+var railShotTimestamps = [];
+var gradKillsThisBattle = 0;
+
+if (typeof startBattle === 'function') {
+  var medalBattleReset = startBattle;
+  startBattle = function() {
+    gradKillsThisBattle = 0;
+    medalBattleReset();
+  };
+}
+
+// Отслеживаем выстрелы рельсотрона (5 выстрелов за 6 секунд) и пробитие 5 врагов за выстрел
+var medalKeyHook = window.onkeydown;
+window.addEventListener('keydown', function(e) {
+  if (e.code === 'KeyF' && !inMainMenu && !gameOver && !isPaused) {
+    var now = Date.now();
+    railShotTimestamps.push(now);
+    railShotTimestamps = railShotTimestamps.filter(function(t) { return now - t <= 6000; });
+    if (railShotTimestamps.length >= 5) {
+      unlockMedal('rail_tempo');
+    }
+
+    // Проверка попадания лучом рельсотрона по 5+ врагам на линии огня
+    var aimA = Math.atan2((mouse ? mouse.y : mech.y) - mech.y, (mouse ? mouse.x : mech.x) - mech.x);
+    var hits = 0;
+    for (var i = 0; i < enemies.length; i++) {
+      var en = enemies[i];
+      var dx = en.x - mech.x, dy = en.y - mech.y;
+      var proj = dx * Math.cos(aimA) + dy * Math.sin(aimA);
+      if (proj > 0 && proj < 600) {
+        var perp = Math.abs(-dx * Math.sin(aimA) + dy * Math.cos(aimA));
+        if (perp <= en.radius + 14) hits++;
+      }
+    }
+    if (hits >= 5) unlockMedal('pierce_five');
+  }
+});
+
+// Проверка улучшений на базе (медали «Боевой цитадель» и «Подготовиться как следует»)
+setInterval(function() {
+  if (typeof upgrades !== 'undefined' && upgrades.reactor >= 5 && upgrades.railgun >= 5 && upgrades.harvester >= 5 && upgrades.armor >= 5) {
+    if (typeof inBaseMode !== 'undefined' && inBaseMode) unlockMedal('prepared');
+  }
+  if (typeof baseState !== 'undefined' && baseState.drillLevel >= 5 && baseState.wallLevel >= 4 && baseState.autoRepairLevel >= 3 && baseState.radarLevel >= 3) {
+    var allTurretsMax = true;
+    for (var i = 0; i < baseState.turrets.length; i++) {
+      if (!baseState.turrets[i].type || baseState.turrets[i].level < 4) { allTurretsMax = false; break; }
+    }
+    if (allTurretsMax) unlockMedal('citadel_base');
+  }
+}, 1500);
+
+// ================= ГЛАВА 2 (БЛОК 2): КАТ-СЦЕНА НАГРАЖДЕНИЯ И ВЫХОД ПИЛОТА ИЗ МЕХА =================
+var ch2Scene = {
+  phase: 'none', // 'wait_car', 'car_arriving', 'can_exit', 'pilot_walking', 'awarded', 'can_enter', 'escort_old', 'fade_out', 'hq_arrival', 'hq_dialog', 'chapter2_ready'
+  timer: 0,
+  canExitMech: false,
+  pilotOut: false,
+  pilotX: 0,
+  pilotY: 0,
+  hasMedalOnNeck: false,
+  carX: -80,
+  carY: 325,
+  cmdX: -80,
+  cmdY: 325,
+  cmdOut: false,
+  fadeAlpha: 0,
+  cameraX: 0,
+  cameraY: 0,
+  gateClosed: false
+};
+
+// Перехват клавиши X для выхода пилота из «Перуна» и посадки обратно (строго по разрешению кат-сцены!)
+window.addEventListener('keydown', function(e) {
+  if (e.code !== 'KeyX') return;
+  if (ch2Scene.phase === 'can_exit' && ch2Scene.canExitMech && !ch2Scene.pilotOut) {
+    ch2Scene.pilotOut = true;
+    ch2Scene.pilotX = mech.x + 28;
+    ch2Scene.pilotY = mech.y;
+    ch2Scene.phase = 'pilot_walking';
+    sayOptimist("Люк кабины разгерметизирован! Пилот вышел наружу. Подойдите к Командиру СОК для награждения.");
+  } else if (ch2Scene.phase === 'can_enter' && ch2Scene.pilotOut) {
+    if (Math.hypot(ch2Scene.pilotX - mech.x, ch2Scene.pilotY - mech.y) < 55) {
+      ch2Scene.pilotOut = false;
+      ch2Scene.canExitMech = false;
+      ch2Scene.phase = 'escort_old';
+      pushRadioMessage('КОМАНДИР СОК', '#38bdf8', '«Пилот в кабине! Включайте автосопровождение — двигайтесь строго за моей бронемашиной в Главный Штаб!»');
+    }
+  }
+});
+
+// Запуск кат-сцены при возвращении на базу после победы над «Архонтом»
+var ch2StartedFlag = false;
+setInterval(function() {
+  if (ch2StartedFlag) return;
+  if (typeof inBaseMode !== 'undefined' && inBaseMode && typeof sectorState !== 'undefined') {
+    var citadelNode = sectorState.nodes.filter(function(n) { return n.id === 'citadel'; })[0];
+    if (citadelNode && citadelNode.cleared && ch2Scene.phase === 'none') {
+      ch2StartedFlag = true;
+      ch2Scene.phase = 'wait_car';
+      ch2Scene.timer = 240; // Ровно 4 секунды (240 кадров) после начала диалога на базе
+      setTimeout(function() {
+        pushRadioMessage('АГЕНТ КИЧ', '#fb923c', '«Внимание! На связь вышел центральный узел — на нашу базу уже едет военное командование СОК, чтобы вручить награду „Перуну“!»');
+      }, 2500);
+    }
+  }
+}, 500);
+
+// Логика движения машины, Командира, пешего пилота и перехода на неограниченную сетку Штаба
+var ch2UpdateHook = update;
+update = function() {
+  // Блокируем управление мехом на автопилоте в финале кат-сцены
+  var lockMechInput = (ch2Scene.phase === 'escort_old' || ch2Scene.phase === 'fade_out' || ch2Scene.phase === 'hq_arrival' || ch2Scene.phase === 'hq_dialog');
+  var savedX = mech.x, savedY = mech.y;
+
+  // Если пилот вышел из меха — WASD управляет пешим пилотом, а мех стоит на автопилоте
+  if (ch2Scene.pilotOut) {
+    var spd = 2.4;
+    if (keys && (keys['KeyW'] || keys['ArrowUp'])) ch2Scene.pilotY -= spd;
+    if (keys && (keys['KeyS'] || keys['ArrowDown'])) ch2Scene.pilotY += spd;
+    if (keys && (keys['KeyA'] || keys['ArrowLeft'])) ch2Scene.pilotX -= spd;
+    if (keys && (keys['KeyD'] || keys['ArrowRight'])) ch2Scene.pilotX += spd;
+  }
+
+  ch2UpdateHook();
+
+  if (ch2Scene.pilotOut || lockMechInput) {
+    mech.x = savedX;
+    mech.y = savedY;
+  }
+
+  // Фаза 1: Ожидание 4 секунды и приезд машины Командира
+  if (ch2Scene.phase === 'wait_car') {
+    ch2Scene.timer--;
+    if (ch2Scene.timer <= 0) {
+      ch2Scene.phase = 'car_arriving';
+      ch2Scene.carX = 30;
+      ch2Scene.carY = 325;
+      sayOptimist("Периметр открыт: на посадочную площадку базы прибыл бронеавтомобиль Военного Командования СОК!");
+    }
+  } else if (ch2Scene.phase === 'car_arriving') {
+    if (ch2Scene.carX < 230) {
+      ch2Scene.carX += 2.2;
+    } else {
+      ch2Scene.cmdOut = true;
+      ch2Scene.cmdX = ch2Scene.carX + 26;
+      ch2Scene.cmdY = ch2Scene.carY;
+      ch2Scene.phase = 'can_exit';
+      ch2Scene.canExitMech = true;
+      pushRadioMessage('КОМАНДИР СОК', '#38bdf8', '«Здравия желаю, агент КИЧ! Отличная операция. А где герой дня — пилот ТГ-7 „Перун“? Выходите из машины, бойцы ждут!»');
+    }
+  } else if (ch2Scene.phase === 'pilot_walking') {
+    // Пилот подходит к Командиру -> вручение медали на шею!
+    if (Math.hypot(ch2Scene.pilotX - ch2Scene.cmdX, ch2Scene.pilotY - ch2Scene.cmdY) < 42) {
+      ch2Scene.phase = 'awarded';
+      ch2Scene.hasMedalOnNeck = true;
+      unlockMedal('archon_kill');
+      pushRadioMessage('КОМАНДИР СОК', '#38bdf8', '«За уничтожение „Архонта“ и спасение Седьмого Сектора вручаю вам орден „Ты сильный, я опытный“! Носите с гордостью!»');
+      setTimeout(function() {
+        ch2Scene.cmdOut = false; // Командир садится обратно в машину
+        ch2Scene.phase = 'can_enter';
+        pushRadioMessage('КОМАНДИР СОК', '#38bdf8', '«А теперь возвращайтесь в кабину „Перуна“! Генерал ждёт вас в Главном Боевом Штабе — дело срочное!»');
+      }, 6500);
+    }
+  } else if (ch2Scene.phase === 'escort_old') {
+    // Машина едет к правому краю, мех на автопилоте шагает строго за ней
+    ch2Scene.carX += 2.6;
+    var dx = (ch2Scene.carX - 75) - mech.x;
+    var dy = ch2Scene.carY - mech.y;
+    var d = Math.hypot(dx, dy);
+    if (d > 4) {
+      mech.x += (dx / d) * 2.3;
+      mech.y += (dy / d) * 2.3;
+      mech.bodyAngle = Math.atan2(dy, dx);
+    }
+    if (ch2Scene.carX > 760) {
+      ch2Scene.phase = 'fade_out';
+    }
+  } else if (ch2Scene.phase === 'fade_out') {
+    ch2Scene.fadeAlpha = Math.min(1, ch2Scene.fadeAlpha + 0.02);
+    if (ch2Scene.fadeAlpha >= 1) {
+      // Переход на новую Главную Базу с прокручиваемой неограниченной сеткой!
+      ch2Scene.phase = 'hq_arrival';
+      ch2Scene.carX = 425;
+      ch2Scene.carY = 480;
+      mech.x = 425;
+      mech.y = 570;
+      mech.bodyAngle = -Math.PI / 2;
+      ch2Scene.gateClosed = false;
+    }
+  } else if (ch2Scene.phase === 'hq_arrival') {
+    ch2Scene.fadeAlpha = Math.max(0, ch2Scene.fadeAlpha - 0.02);
+    // Машина и мех проходят вверх сквозь ворота мимо ряда турелей к Боевому Штабу
+    if (ch2Scene.carY > 185) {
+      ch2Scene.carY -= 1.8;
+      mech.y -= 1.8;
+      ch2Scene.cameraY = mech.y - 380;
+      if (mech.y < 320 && !ch2Scene.gateClosed) {
+        ch2Scene.gateClosed = true;
+        if (typeof playTone === 'function') playTone(140, 90, 0.35, 'square', 0.2);
+      }
+    } else {
+      ch2Scene.phase = 'hq_dialog';
+      openHeadquartersDialog();
+    }
+  }
+};
+
+// ================= ГЛАВА 2 (БЛОК 3): ОТРИСОВКА КАТ-СЦЕНЫ, ШТАБА И КРИО-РЕАКТОРОВ =================
+var ch2DrawHook = draw;
+draw = function() {
+  ch2DrawHook();
+
+  // Отрисовка криогенных теплообменников «Глубины» в финальной миссии Главы 2
+  if (!inBaseMode && sectorState && sectorState.currentMission && sectorState.currentMission.id === 'ch2_core_shutdown') {
+    for (var i = 0; i < enemies.length; i++) {
+      var e = enemies[i];
+      if (!e.isCryoReactor) continue;
+      ctx.save();
+      ctx.translate(e.x, e.y);
+
+    // Радиаторные рёбра теплообменника (без кольца щита)
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(-e.radius - 6, -12, 6, 24);
+    ctx.fillRect(e.radius, -12, 6, 24);
+    ctx.fillRect(-12, -e.radius - 6, 24, 6);
+    ctx.fillRect(-12, e.radius, 24, 6);
+
+      // Корпус теплообменника
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
+      ctx.fillStyle = '#0c4a6e';
+      ctx.fill();
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Внутреннее ядро охлаждения
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius * 0.45, 0, Math.PI * 2);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fill();
+
+      // Полоска прочности реактора
+      var hpPct = Math.max(0, e.hp / e.maxHp);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-26, -e.radius - 16, 52, 6);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(-26, -e.radius - 16, 52 * hpPct, 6);
+
+      ctx.restore();
+    }
+  }
+
+  // Отрисовка энергопоезда «Контура» в 1-й миссии (ch2_convoy)
+  if (!inBaseMode && sectorState && sectorState.currentMission && sectorState.currentMission.id === 'ch2_convoy') {  
+ // Магнитная рельсовая магистраль со шпалами
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+  ctx.fillRect(0, 92, canvas.width, 36);
+
+  // Шпалы поперёк пути
+  ctx.fillStyle = '#334155';
+  for (var sx = 8; sx < canvas.width; sx += 22) {
+    ctx.fillRect(sx, 93, 8, 34);
+  }
+
+  // Две направляющие рельсы
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(0, 98);
+  ctx.lineTo(canvas.width, 98);
+  ctx.moveTo(0, 122);
+  ctx.lineTo(canvas.width, 122);
+  ctx.stroke();
+  ctx.restore();
+
+    for (var j = 0; j < enemies.length; j++) {
+      var tr = enemies[j];
+      if (!tr.isTrainCar) continue;
+
+      // Движение состава вдоль магистрали (с разворотом на краях карты)
+      if (!tr.dir) tr.dir = 1;
+      tr.y = 110;
+      tr.x += tr.dir * 0.45;
+      if (tr.x > canvas.width - 40) tr.dir = -1;
+      if (tr.x < 40) tr.dir = 1;
+
+      ctx.save();
+      ctx.translate(tr.x, tr.y);
+
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.15)';
+      ctx.fillRect(-28, -18, 56, 36);
+
+      // Броневагон    // Сцепное устройство между вагонами
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-32, -4, 64, 8);
+
+    // Основной удлинённый корпус секции (полностью перекрывает танк и дуло)
+    ctx.fillStyle = tr.isLocomotive ? '#431407' : '#0f172a';
+    ctx.strokeStyle = tr.isLocomotive ? '#fb923c' : '#38bdf8';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(-28, -17, 56, 34);
+    ctx.strokeRect(-28, -17, 56, 34);
+
+    // Боковые бронещитки
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-24, -20, 48, 3);
+    ctx.fillRect(-24, 17, 48, 3);
+
+    if (tr.isLocomotive) {
+      // Локомотив: носовой отбойник и энергореактор
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(-18, -10, 8, 20);
+    } else {
+      // Энерговагон: 2 светящихся крио-конденсатора и силовые рёбра
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(-19, -9, 14, 18);
+      ctx.fillRect(5, -9, 14, 18);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(-15, -5, 6, 10);
+      ctx.fillRect(9, -5, 6, 10);
+    }
+
+      ctx.restore();
+    }
+  }
+
+  // Отрисовка укреплённого бункера НИИ «Ковчег-0» во 2-й миссии (ch2_bunker)
+   
+	 if (!inBaseMode && sectorState && sectorState.currentMission && sectorState.currentMission.id === 'ch2_bunker')
+ {
+    for (var k = 0; k < enemies.length; k++) {
+      var bk = enemies[k];
+      if (!bk.isArkBunker) continue;
+      ctx.save();
+      ctx.translate(bk.x, bk.y);
+
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.fillRect(-42, -32, 84, 64);
+      ctx.strokeRect(-42, -32, 84, 64);
+
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 10px Courier New';
+      ctx.textAlign = 'center';
+      ctx.fillText('НИИ КОВЧЕГ-0', 0, 4);
+
+      var bkPct = Math.max(0, bk.hp / bk.maxHp);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-40, -44, 80, 6);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-40, -44, 80 * bkPct, 6);
+
+      ctx.restore();
+    }
+  }
+
+  if (typeof ch2Scene === 'undefined' || ch2Scene.phase === 'none') return;
+
+  ctx.save();
+
+  // 1. Отрисовка сцены в Главном Боевом Штабе (hq_arrival / hq_dialog)
+  if (ch2Scene.phase === 'hq_arrival' || ch2Scene.phase === 'hq_dialog') {
+    var camY = ch2Scene.cameraY || 0;
+    ctx.fillStyle = '#0c1210';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    ctx.translate(0, -camY);
+
+    ctx.fillStyle = '#18201d';
+    ctx.fillRect(320, -150, 210, 900);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.setLineDash([14, 10]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(425, -150);
+    ctx.lineTo(425, 750);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Защитные турели вдоль коридора Штаба (ИСПРАВЛЕНО)
+    var hqTurretsY = [160, 290, 420, 550];
+    for (var t = 0; t < hqTurretsY.length; t++) {
+      var ty = hqTurretsY[t];
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(280, ty, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(570, ty, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#13221c';
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 3;
+    ctx.fillRect(290, 40, 270, 95);
+    ctx.strokeRect(290, 40, 270, 95);
+    ctx.fillStyle = '#4ade80';
+    ctx.font = 'bold 13px Courier New';
+    ctx.textAlign = 'center';
+    ctx.fillText('ГЛАВНЫЙ БОЕВОЙ ШТАБ СОК', 425, 92);
+
+    ctx.fillStyle = '#2d3733';
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(mech.x, mech.y, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#0284c7';
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 2;
+    ctx.fillRect(ch2Scene.carX - 18, ch2Scene.carY - 26, 36, 52);
+    ctx.strokeRect(ch2Scene.carX - 18, ch2Scene.carY - 26, 36, 52);
+
+    ctx.restore();
+  }
+
+  // 2. Отрисовка машины Командира и пешего пилота на Опорной Базе
+  if (ch2Scene.phase === 'car_arriving' || ch2Scene.phase === 'can_exit' ||
+      ch2Scene.phase === 'pilot_walking' || ch2Scene.phase === 'awarded' ||
+      ch2Scene.phase === 'can_enter' || ch2Scene.phase === 'escort_old') {
+
+    ctx.fillStyle = '#0369a1';
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 2;
+    ctx.fillRect(ch2Scene.carX - 24, ch2Scene.carY - 15, 48, 30);
+    ctx.strokeRect(ch2Scene.carX - 24, ch2Scene.carY - 15, 48, 30);
+
+    if (ch2Scene.cmdOut) {
+      ctx.beginPath();
+      ctx.arc(ch2Scene.cmdX, ch2Scene.cmdY, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    if (ch2Scene.pilotOut) {
+      ctx.beginPath();
+      ctx.arc(ch2Scene.pilotX, ch2Scene.pilotY, 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#4ade80';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      if (ch2Scene.hasMedalOnNeck) {
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(ch2Scene.pilotX, ch2Scene.pilotY + 3, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 13px Courier New';
+    ctx.textAlign = 'center';
+    if (ch2Scene.phase === 'can_exit') {
+      ctx.fillText('[ НАЖМИТЕ X, ЧТОБЫ ВЫЙТИ ИЗ КАБИНЫ ТГ-7 «ПЕРУН» ]', canvas.width / 2, 70);
+    } else if (ch2Scene.phase === 'pilot_walking') {
+      ctx.fillText('[ ПОДОЙДИТЕ К КОМАНДИРУ НА WASD ДЛЯ НАГРАЖДЕНИЯ ]', canvas.width / 2, 70);
+    } else if (ch2Scene.phase === 'can_enter') {
+      ctx.fillText('[ ПОДОЙДИТЕ К «ПЕРУНУ» И НАЖМИТЕ X ДЛЯ ПОСАДКИ ]', canvas.width / 2, 70);
+    }
+  }
+
+  // 3. Плавное затемнение экрана при переезде в Штаб
+  if (ch2Scene.fadeAlpha > 0) {
+    ctx.fillStyle = 'rgba(0, 0, 0, ' + ch2Scene.fadeAlpha + ')';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  ctx.restore();
+};
+
+// Блокировка случайного сброса тепловой капсулы при нажатии [X] во время кат-сцены
+if (typeof dropCoolant === 'function') {
+  var ch2DropCoolantHook = dropCoolant;
+  dropCoolant = function() {
+    if (typeof ch2Scene !== 'undefined' && ch2Scene.phase !== 'none' && ch2Scene.phase !== 'chapter2_ready') {
+      return;
+    }
+    ch2DropCoolantHook();
+  };
+}
+
+// ================= ГЛАВА 2 (БЛОК 4): БРИФИНГ В ШТАБЕ И МИССИИ ВОСЬМОГО СЕКТОРА =================
+var hqModal = document.createElement('div');
+hqModal.id = 'hq-briefing-modal';
+hqModal.style.cssText = 'display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(7,10,9,0.92); justify-content:center; align-items:center; z-index:265; padding:20px; box-sizing:border-box;';
+document.getElementById('game-container').appendChild(hqModal);
+
+function openHeadquartersDialog() {
+  hqModal.innerHTML =
+    '<div style="border:2px solid #38bdf8; background:#111614; padding:22px 26px; width:620px; max-width:95%; text-align:left; box-shadow:0 0 35px rgba(56,189,248,0.25);">' +
+      '<div style="font-size:11px; color:#38bdf8; letter-spacing:1px; margin-bottom:4px;">ЗАКРЫТЫЙ КАНАЛ // ГЛАВНЫЙ БОЕВОЙ ШТАБ СОК</div>' +
+      '<h2 style="color:#4ade80; border-bottom:1px solid #2d4a3e; padding-bottom:8px; margin-top:0;">ГЛАВА 2: ПРОБУЖДЕНИЕ «КОНТУРА»</h2>' +
+      '<div style="font-size:12px; color:#e2e8f0; line-height:1.55; display:flex; flex-direction:column; gap:10px; margin-bottom:18px;">' +
+        '<p style="margin:0;"><b style="color:#38bdf8;">ГЕНЕРАЛ ВОРОНОВ:</b> «С прибытием, пилот. Уничтожив „Архонта“, вы случайно сняли блокировку с ядра в Восьмом Секторе. „Архонт“ был лишь сторожевым ретранслятором. В глубине руин проснулся „КОНТУР“ — доколониальный ИИ-терраформер, который считает комбинаты людей биологическим загрязнением.»</p>' +
+      '<p style="margin:0;"><b style="color:#fb923c;">АГЕНТ КИЧ:</b> «Генерал, в лоб его не уничтожить — „Контур“ распределён по подземным кабелям. Мы подорвём его энергопоезд, вытащим ключ рекалибровки из НИИ „Ковчег-0“, закачаем его в сеть и перегреем теплообменники!»</p>' +
+      '<p style="margin:0;"><b style="color:#4ade80;">ИИ «ОПТИМИСТ»:</b> «Маршруты Восьмого Сектора загружены в бортовой компьютер ТГ-7 „Перун“. Инфраструктура вашей опорной базы переведена под охрану Штаба.»</p>' +
+    '</div>' +
+    '<button onclick="startChapterTwo()" style="width:100%; cursor:pointer; text-align:center; background:#1e3a2f; border:2px solid #4ade80; color:#fff; font-weight:bold; font-size:13px; padding:12px;">[ ПРИНЯТЬ ПРИКАЗ: ОТКРЫТЬ КАРТУ ВОСЬМОГО СЕКТОРА ]</button>' +
+  '</div>';
+
+hqModal.style.display = 'flex';
+}
+function loadChapterTwoNodes() {
+sectorState.storyAct = 5;
+sectorState.chapter2Active = true;
+ch2StartedFlag = true;
+sectorState.nodes = [
+{
+id: 'ch2_convoy',
+title: 'ГЛАВА 2 [1/4]: Перехват энергопоезда «Контура»',
+type: 'vein',
+reqRadar: 1,
+reqAct: 5,
+cleared: false,
+reward: 650,
+enemies: 35,
+desc: 'Уничтожьте энергопоезд на магнитной магистрали, чтобы обесточить защитные поля сектора.'
+},
+{
+id: 'ch2_bunker',
+title: 'ГЛАВА 2 [2/4]: Заброшенный НИИ «Ковчег-0»',
+type: 'polis',
+reqRadar: 2,
+reqAct: 5,
+cleared: false,
+reward: 800,
+enemies: 70,
+desc: 'Пробейтесь сквозь руины древней колонии и вытащите старый ключ рекалибровки терраформера.'
+},
+{
+id: 'ch2_beacon',
+title: 'ГЛАВА 2 [3/4]: Оборона вирус-ретранслятора КИЧ',
+type: 'story_kich',
+reqRadar: 2,
+reqAct: 5,
+cleared: false,
+reward: 950,
+enemies: 999,
+desc: 'Прикройте капсулу агента КИЧ на 60 секунд, пока он закачивает ключ в магистраль и сбивает координацию роя!'
+},
+{
+id: 'ch2_core_shutdown',
+title: 'ГЛАВА 2 [ФИНАЛ]: Охлаждающий контур «Глубина»',
+type: 'outpost',
+reqRadar: 3,
+reqAct: 5,
+cleared: false,
+reward: 1500,
+enemies: 4,
+desc: 'Разрушьте 4 криогенных теплообменника — от перегрева ИИ «Контур» сам уйдёт в безопасную гибернацию.'
+}
+];
+allMissionsRadioScripts['ch2_convoy'] = [
+{ speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Энергопоезд подорван! Без подпитки защитные поля Восьмого Сектора упали на 40%.»' },
+{ speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Отличная работа! Следующая цель — заброшенный НИИ „Ковчег-0“. Там хранится ключ рекалибровки.»' }
+];
+allMissionsRadioScripts['ch2_bunker'] = [
+{ speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Ключ у меня! „Контур“ не злодей — у него просто заклинила программа очистки. Его можно усыпить штатной командой!»' },
+{ speaker: 'ГЕНЕРАЛ ВОРОНОВ', color: '#4ade80', text: '«Выдвигайтесь к узлу связи! Прикройте агента КИЧ, пока он загружает ключ в подземную магистраль.»' }
+];
+allMissionsRadioScripts['ch2_beacon'] = [
+  { speaker: 'АГЕНТ КИЧ', color: '#fb923c', text: '«Ключ закачан! Но сканеры фиксируют в контуре „Глубины“ что-то очень тяжёлое — ядро стянуло туда три неизвестных но элитных стража! Будь осторожен, „Перун“, охрана там запредельная!»' },
+  { speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Остался финальный шаг: разрушаем теплообменники „Глубины“, и „Контур“ уйдёт в гибернацию! Но 3 присутствие 3 неизвестных единиц и критического элемента ИИ говорит о том, что их явно охраняет что-то от чего будет очень сложно. Рекомендую максимальную боеготовность перед штурмом!»' }
+];
+allMissionsRadioScripts['ch2_core_shutdown'] = [
+{ speaker: 'ИИ «ОПТИМИСТ»', color: '#38bdf8', text: '«Температура ядра достигла порога защиты! ИИ „Контур“ переведён в безопасный спящий режим!»' },
+{ speaker: 'ГЕНЕРАЛ ВОРОНОВ', color: '#4ade80', text: '«Поселения и комбинаты СОК спасены! Восьмой Сектор под контролем. Слава экипажу ТГ-7 „Перун“!»' }
+];
+}
+// Особый спавн для миссий 1/4 (Энергопоезд), 2/4 (НИИ Ковчег-0) и 4/4 (4 крио-теплообменника)
+var ch2DeployHook = deployToNode;
+deployToNode = function(nodeId) {
+ch2DeployHook(nodeId);
+if (nodeId === 'ch2_convoy') {
+for (var c = 0; c < 5; c++) {
+enemies.push({
+x: 120 + c * 62,
+y: 110,
+radius: 22,
+hp: c === 4 ? 1400 : 850,
+maxHp: c === 4 ? 1400 : 850,
+speed: 0.01,
+type: 'train_car',
+isTrainCar: true,
+isLocomotive: c === 4,
+scrapValue: 120,
+fireTimer: -999999
+});
+}
+    planetSpawnedCount += 5;
+    planetTotalEnemies += 5;
+    updatePlanetHUD();
+    sayOptimist("Внимание! На магнитной магистрали замечен бронированный энергопоезд «Контура» из 5 секций!", true);
+}
+if (nodeId === 'ch2_bunker') {
+enemies.push({
+x: 425,
+y: 140,
+radius: 36,
+hp: 3200,
+maxHp: 3200,
+speed: 0,
+type: 'artillery',
+isArkBunker: true,
+scrapValue: 300,
+fireTimer: -999999
+});
+    planetSpawnedCount += 1;
+    planetTotalEnemies += 1;
+    updatePlanetHUD();
+    sayOptimist("Обнаружен укреплённый шлюз НИИ «Ковчег-0»! Пробейте защиту, чтобы забрать ключ рекалибровки!", true);
+}
+if (nodeId === 'ch2_core_shutdown') {
+  enemies = [];
+  planetTotalEnemies = 7;
+  planetKilledCount = 0;
+  planetSpawnedCount = 7;
+  var coords = [
+    { x: 180, y: 180 },
+    { x: 670, y: 180 },
+    { x: 180, y: 500 },
+    { x: 670, y: 500 }
+  ];
+  for (var i = 0; i < coords.length; i++) {
+    enemies.push({
+      x: coords[i].x,
+      y: coords[i].y,
+      radius: 26,
+      hp: 2200,
+      maxHp: 2200,
+      speed: 0,
+      type: 'cryo_reactor',
+      isCryoReactor: true,
+      scrapValue: 250,
+      fireTimer: -999999
+    });
+  }
+// 3 элитных стража «Архонт» с параметрами и сложностью финального босса 1-й главы
+var archonX = new Array(240, 425, 610);
+for (var a = 0; a < archonX.length; a++) {
+  enemies.push({
+    x: archonX[a],
+    y: 90,
+    radius: 28,
+    hp: 4500,
+    maxHp: 4500,
+    shieldHp: 2500,
+    maxShieldHp: 2500,
+    shieldRegenDelay: 0,
+    speed: 0.65,
+    type: 'archon',
+    isArchonGuard: true,
+    enraged: false,
+    summonTimer: a * 60,
+    dashTimer: 120 + a * 40,
+    scrapValue: 600,
+    fireTimer: a * 20
+  });
+}
+
+
+  updatePlanetHUD();
+  sayOptimist("ТРЕВОГА! Теплообменники «Глубины» прикрывают 3 стража класса «Архонт»! Пробейте охрану и разрушьте все 4 реактора!", true);
+}
+
+};
+function startChapterTwo() {
+hqModal.style.display = 'none';
+ch2Scene.phase = 'chapter2_ready';
+inBaseMode = true;
+mech.x = 425;
+mech.y = 325;
+mech.hp = mech.maxHp;
+mech.heat = 0;
+mech.stress = 0;
+loadChapterTwoNodes();
+if (typeof renderBaseUI === 'function') renderBaseUI();
+if (typeof saveSectorOnly === 'function') saveSectorOnly();
+if (typeof saveGameProgress === 'function') saveGameProgress();
+pushRadioMessage('ИИ «ОПТИМИСТ»', '#38bdf8', '«Добро пожаловать в Главу 2! Откройте Карту Сектора на панели базы, чтобы начать операции в Восьмом Секторе.»');
+}
+// Сохранение и загрузка состояния Главы 2 при перезагрузке страницы
+var ch2SaveSectorHook = saveSectorOnly;
+saveSectorOnly = function() {
+ch2SaveSectorHook();
+try {
+var raw = localStorage.getItem(SECTOR_SAVE_KEY);
+if (!raw) return;
+var payload = JSON.parse(raw);
+payload.chapter2Active = !!sectorState.chapter2Active;
+localStorage.setItem(SECTOR_SAVE_KEY, JSON.stringify(payload));
+} catch (e) {}
+};
+var ch2LoadSectorHook = loadSectorOnly;
+loadSectorOnly = function() {
+try {
+var raw = localStorage.getItem(SECTOR_SAVE_KEY);
+if (raw) {
+var payload = JSON.parse(raw);
+if (payload.chapter2Active && !sectorState.chapter2Active) {
+loadChapterTwoNodes();
+}
+}
+} catch (e) {}
+ch2LoadSectorHook();
+};
+
+// Боевой ИИ и способности босса для 3 стражей «Архонт» в финале Главы 2
+// Боевой ИИ с точными механиками и сложностью босса «Архонт» из конца 1-й главы
+var ch2ArchonGuardUpdate = update;
+update = function() {
+  ch2ArchonGuardUpdate();
+  var active = !inBaseMode && !inMainMenu && !isPaused && !gameOver && !planetCleared;
+  if (!active || !sectorState || !sectorState.currentMission || sectorState.currentMission.id !== 'ch2_core_shutdown') return;
+
+  for (var i = 0; i < enemies.length; i++) {
+    var b = enemies[i];
+    if (!b.isArchonGuard) continue;
+
+    // 1. Поглощение урона и восстановление щита, если долго не получает урон
+    if (b.shieldHp > 0 && b.hp < b.maxHp) {
+      var lost = b.maxHp - b.hp;
+      b.hp = b.maxHp;
+      b.shieldHp = Math.max(0, b.shieldHp - lost);
+      b.shieldRegenDelay = 240; // 4 секунды до начала регенерации
+      createParticles(b.x, b.y, '#38bdf8', 6);
+    } else if (b.shieldRegenDelay > 0) {
+      b.shieldRegenDelay--;
+    } else if (b.shieldHp < b.maxShieldHp) {
+      b.shieldHp = Math.min(b.maxShieldHp, b.shieldHp + 2.5);
+    }
+
+    // 2. Фаза ярости при падении здоровья ниже 50%
+    if (!b.enraged && b.hp < b.maxHp * 0.5) {
+      b.enraged = true;
+      b.speed = 1.05;
+      b.shieldHp = 1500;
+      createParticles(b.x, b.y, '#ef4444', 20);
+    }
+
+    // 3. Тактические рывки по арене (как у босса в Цитадели)
+    b.dashTimer = (b.dashTimer || 0) + 1;
+    if (b.dashTimer >= (b.enraged ? 160 : 230)) {
+      b.dashTimer = 0;
+      var dashAng = Math.atan2(mech.y - b.y, mech.x - b.x) + (Math.random() > 0.5 ? 0.9 : -0.9);
+      b.x = Math.max(70, Math.min(canvas.width - 70, b.x + Math.cos(dashAng) * 85));
+      b.y = Math.max(70, Math.min(canvas.height - 70, b.y + Math.sin(dashAng) * 85));
+      createParticles(b.x, b.y, '#38bdf8', 12);
+    }
+
+    // 4. Частые плотные веерные залпы плазмой
+    b.fireTimer++;
+    var rate = b.enraged ? 55 : 85;
+    if (b.fireTimer >= rate) {
+      b.fireTimer = 0;
+      var baseAng = Math.atan2(mech.y - b.y, mech.x - b.x);
+      var spread = b.enraged
+        ? new Array(-0.42, -0.28, -0.14, 0, 0.14, 0.28, 0.42)
+        : new Array(-0.28, -0.14, 0, 0.14, 0.28);
+      for (var s = 0; s < spread.length; s++) {
+        projectiles.push({
+          x: b.x, y: b.y,
+          vx: Math.cos(baseAng + spread[s]) * 5.2,
+          vy: Math.sin(baseAng + spread[s]) * 5.2,
+          type: 'enemy',
+          damage: 65
+        });
+      }
+    }
+
+    // 5. Массовый призыв быстрых камикадзе (пачками по 2-3 дрона)
+    b.summonTimer = (b.summonTimer || 0) + 1;
+    var summonRate = b.enraged ? 210 : 290;
+    if (b.summonTimer >= summonRate && enemies.length < 18) {
+      b.summonTimer = 0;
+      var count = b.enraged ? 3 : 2;
+      for (var k = 0; k < count; k++) {
+        enemies.push({
+          x: b.x + (k - 1) * 26, y: b.y + 24,
+          radius: 10, hp: 85, maxHp: 85,
+          speed: 2.3, type: 'kamikaze',
+          scrapValue: 15, fireTimer: 0
+        });
+      }
+    }
+  }
+};
+
+// Отрисовка синего энергощита вокруг 3 стражей «Архонт»
+var ch2ArchonGuardDraw = draw;
+draw = function() {
+  ch2ArchonGuardDraw();
+  if (inBaseMode || inMainMenu) return;
+  for (var i = 0; i < enemies.length; i++) {
+    var b = enemies[i];
+    if (b.isArchonGuard && b.shieldHp > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius + 9, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+};
+
+ draw();
 </script>
 </body>
 </html>
