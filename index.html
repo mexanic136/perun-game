@@ -8730,7 +8730,7 @@ function updateCh3EnemyCommander() {
   createActionBtn('ЩИТ<br>[Q]', '#38bdf8', function() {
     if (typeof activateShield === 'function') activateShield();
   });
-  createActionBtn('ГРАД<br>[E]', '#fb923c', function() {
+  createActionBtn('ГРАД<br>[E]', '#fb923c', null, function() {
     if (typeof fireGrad === 'function') fireGrad();
   });
   createActionBtn('СВАИ<br>[⚓]', '#facc15', function() {
@@ -8745,7 +8745,7 @@ function updateCh3EnemyCommander() {
     function() { if (typeof mech !== 'undefined') mech.laserActive = true; },
     function() { if (typeof mech !== 'undefined') mech.laserActive = false; }
   );
-  createActionBtn('РЕЛЬСА<br>[ОГОНЬ]', '#38bdf8', function() {
+  createActionBtn('РЕЛЬСА<br>[ОГОНЬ]', '#38bdf8', null, function() {
     if (typeof fireRailgun === 'function') fireRailgun();
   });
 
