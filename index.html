@@ -3769,7 +3769,7 @@ renderSectorMap = function() {
         '</div>' +
         '<button onclick="closeSectorMap()" style="width:auto; margin:0; padding:6px 14px; border-color:#ef4444; color:#fca5a5;">[ ВЕРНУТЬСЯ НА БАЗУ ]</button>' +
       '</div>' +
-      '<div style="display:flex; flex-direction:column; gap:7px;">' + nodesHtml + '</div>' +
+      '<div id="sector-nodes-list" style="display:flex; flex-direction:column; gap:7px;">' + nodesHtml + '</div>' +
     '</div>';
 };
 
@@ -7182,7 +7182,1558 @@ draw = function() {
   }
 };
 
+// ================= ГЛАВА 2 (БЛОК 5): ФИНАЛЬНЫЙ ЭКРАН ПОБЕДЫ ГЛАВЫ 2 =================
+var ch2VictoryShown = (localStorage.getItem('ch2_victory_done') === '1');
+
+// Регистрация Ордена в общем списке медалей (если массив медалей есть в игре)
+if (typeof medalsList !== 'undefined' && !medalsList.some(function(m) { return m.id === 'order_sector8'; })) {
+  medalsList.push({
+    id: 'order_sector8',
+    title: 'Орден Героя Восьмого Сектора',
+    desc: 'Перевёл древний ИИ-терраформер «Контур» в гибернацию и спас комбинаты СОК.',
+    unlocked: ch2VictoryShown
+  });
+}
+
+function showChapterTwoVictoryModal() {
+  if (ch2VictoryShown) return;
+  ch2VictoryShown = true;
+  localStorage.setItem('ch2_victory_done', '1');
+
+  // Разблокировка Ордена в медалях/достижениях
+  if (typeof unlockAchievement === 'function') unlockAchievement('order_sector8');
+  if (typeof medalsList !== 'undefined') {
+    for (var m = 0; m < medalsList.length; m++) {
+      if (medalsList[m].id === 'order_sector8') medalsList[m].unlocked = true;
+    }
+  }
+  try {
+    var savedMedals = JSON.parse(localStorage.getItem('perun_medals') || '{}');
+    savedMedals['order_sector8'] = true;
+    localStorage.setItem('perun_medals', JSON.stringify(savedMedals));
+  } catch (e) {}
+
+  // Награда за финал Главы 2
+  if (typeof mech !== 'undefined') mech.scrap += 2500;
+  if (typeof renderBaseUI === 'function') renderBaseUI();
+  if (typeof saveGameProgress === 'function') saveGameProgress();
+
+  var winModal = document.createElement('div');
+  winModal.id = 'ch2-victory-modal';
+  winModal.style.cssText = 'display:flex; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(5,9,8,0.94); justify-content:center; align-items:center; z-index:280; padding:20px; box-sizing:border-box;';
+  winModal.innerHTML =
+    '<div style="border:2px solid #facc15; background:#111614; padding:24px 28px; width:620px; max-width:95%; text-align:left; box-shadow:0 0 40px rgba(250,204,21,0.3);">' +
+      '<div style="font-size:11px; color:#facc15; letter-spacing:1.5px; margin-bottom:4px;">ОПЕРАЦИЯ ЗАВЕРШЕНА // ГЛАВА 2 ПРОЙДЕНА</div>' +
+      '<h2 style="color:#4ade80; border-bottom:1px solid #2d4a3e; padding-bottom:8px; margin-top:0;">ПОБЕДА: ИИ «КОНТУР» ПЕРЕВЕДЁН В ГИБЕРНАЦИЮ</h2>' +
+      '<div style="font-size:12px; color:#e2e8f0; line-height:1.55; display:flex; flex-direction:column; gap:10px; margin-bottom:16px;">' +
+        '<p style="margin:0;"><b style="color:#38bdf8;">ИИ «ОПТИМИСТ»:</b> «Теплообменники „Глубины“ отключены. Ядро „Контура“ перешло в безопасный спящий режим. Атаки машин по всему Восьмому Сектору прекращены!»</p>' +
+        '<p style="margin:0;"><b style="color:#fb923c;">АГЕНТ КИЧ:</b> «Чистая работа, напарник! Ни одного разрушенного комбината — мы переиграли древнюю систему без лобового штурма.»</p>' +
+        '<p style="margin:0;"><b style="color:#4ade80;">ГЕНЕРАЛ ВОРОНОВ:</b> «Приказом Верховного Командования СОК экипаж ТГ-7 „Перун“ представлен к высшей награде — <span style="color:#facc15; font-weight:bold;">Ордену Героя Восьмого Сектора</span>. Вам выделено <span style="color:#facc15; font-weight:bold;">+2500 металлолома</span> на модернизацию базы!»</p>' +
+      '</div>' +
+      '<div style="background:#0c1411; border:1px solid #2d4a3e; padding:10px 14px; margin-bottom:16px; font-size:12px; color:#94a3b8;">' +
+        '<div>• Статус кампании: <b style="color:#4ade80;">Глава 1 и Глава 2 пройдены на 100%</b></div>' +
+        '<div>• Разблокирован режим: <b style="color:#38bdf8;">Свободная зачистка и оборона Опорной Базы</b></div>' +
+      '</div>' +
+      '<button onclick="document.getElementById(\'ch2-victory-modal\').remove();" style="width:100%; cursor:pointer; text-align:center; background:#1e3a2f; border:2px solid #facc15; color:#fff; font-weight:bold; font-size:13px; padding:12px;">[ ПРИНЯТЬ НАГРАДУ И ВЕРНУТЬСЯ В АНГАР ]</button>' +
+    '</div>';
+
+  document.getElementById('game-container').appendChild(winModal);
+}
+
+// Добавление Ордена Героя Восьмого Сектора в окно «медали-достижения»
+setInterval(function() {
+  if (document.getElementById('card-order-sector8')) return;
+  var nodes = document.querySelectorAll('div, h2, h3');
+  for (var i = 0; i < nodes.length; i++) {
+    if (nodes[i].textContent && nodes[i].textContent.trim().toLowerCase() === 'медали-достижения') {
+      var modalBox = nodes[i].parentElement;
+      if (!modalBox) continue;
+      var closeBtn = modalBox.querySelector('button');
+      var hasOrder = (localStorage.getItem('ch2_victory_done') === '1');
+
+      var card = document.createElement('div');
+      card.id = 'card-order-sector8';
+      card.style.cssText = 'border-top:1px solid #334155; padding:10px 0; margin-top:6px; text-align:left; font-family:Courier New, monospace;';
+      card.innerHTML =
+        '<div style="text-align:center; font-weight:bold; font-size:13px; color:' + (hasOrder ? '#facc15' : '#64748b') + ';">' +
+          'Орден Героя Восьмого Сектора ' + (hasOrder ? '[ПОЛУЧЕНА]' : '[НЕ ПОЛУЧЕНА]') +
+        '</div>' +
+        '<div style="font-size:12px; color:' + (hasOrder ? '#e2e8f0' : '#64748b') + '; margin-top:4px;">' +
+          'Пройти Главу 2 и перевести ИИ «Контур» в безопасную гибернацию' +
+        '</div>';
+
+      if (closeBtn) {
+        modalBox.insertBefore(card, closeBtn);
+      } else {
+        modalBox.appendChild(card);
+      }
+      break;
+    }
+  }
+}, 400);
+
+
+// Автоматическая проверка завершения финальной миссии Главы 2 при возвращении на базу
+
+setInterval(function() {
+  if (ch2VictoryShown || typeof sectorState === 'undefined' || !sectorState.nodes) return;
+  if (typeof inBaseMode !== 'undefined' && inBaseMode && sectorState.chapter2Active) {
+    for (var i = 0; i < sectorState.nodes.length; i++) {
+          if (sectorState.nodes[i].id === 'ch2_core_shutdown' && sectorState.nodes[i].cleared) {
+      if (!window._ch2VictoryTimerStarted) {
+        window._ch2VictoryTimerStarted = true;
+        setTimeout(showChapterTwoVictoryModal, 4500);
+      }
+      break;
+     }
+    }
+  }
+}, 1000);
+
+// ================= ГЛАВА 3 (ЭТАП 1): ДЕВЯТЫЙ СЕКТОР И УВЕЛИЧЕННАЯ КАРТА 1700x1300 =================
+var ch3Cam = { x: 0, y: 0, w: 1700, h: 1300 };
+
+function isCh3Battle() {
+  return (typeof sectorState !== 'undefined' && sectorState.chapter3Active && !inBaseMode && !inMainMenu);
+}
+
+function loadChapterThreeNodes() {
+  sectorState.storyAct = 6;
+  sectorState.chapter2Active = false;
+  sectorState.chapter3Active = true;
+  sectorState.nodes = [
+    {
+      id: 'ch3_outskirts',
+      title: 'ГЛАВА 3 [1/4]: Плацдарм «Южный рубеж»',
+      type: 'outpost',
+      reqRadar: 1,
+      reqAct: 6,
+      cleared: false,
+      reward: 1100,
+      enemies: 45,
+      desc: 'Большой тактический сектор (1700x1300). Прорвите оборону периметра Девятого Сектора вместе с союзным отрядом.'
+    },
+    {
+      id: 'ch3_depot',
+      title: 'ГЛАВА 3 [2/4]: Узел снабжения «Магистраль-9»',
+      type: 'vein',
+      reqRadar: 2,
+      reqAct: 6,
+      cleared: false,
+      reward: 1300,
+      enemies: 55,
+      desc: 'Захватите склады топлива и боеприпасов на расширенной карте укрепрайона.'
+    },
+    {
+      id: 'ch3_battery',
+      title: 'ГЛАВА 3 [3/4]: Артиллерийский вал',
+      type: 'polis',
+      reqRadar: 2,
+      reqAct: 6,
+      cleared: false,
+      reward: 1600,
+      enemies: 65,
+      desc: 'Удерживайте стратегические высоты под огнём тяжёлых батарей периметра.'
+    },
+    {
+      id: 'ch3_citadel09',
+      title: 'ГЛАВА 3 [ФИНАЛ]: Штурм «Цитадели-09»',
+      type: 'outpost',
+      reqRadar: 3,
+      reqAct: 6,
+      cleared: false,
+      reward: 2500,
+      enemies: 80,
+      desc: 'Решающий штурм автономного заводского комплекса Девятого Сектора.'
+    }
+  ];
+}
+
+function startChapterThree() {
+  var m = document.getElementById('ch2-victory-modal');
+  if (m) m.remove();
+
+  loadChapterThreeNodes();
+  inBaseMode = true;
+  mech.x = 425;
+  mech.y = 325;
+  mech.hp = mech.maxHp;
+  mech.heat = 0;
+
+  if (typeof renderBaseUI === 'function') renderBaseUI();
+  if (typeof saveSectorOnly === 'function') saveSectorOnly();
+  if (typeof saveGameProgress === 'function') saveGameProgress();
+
+  pushRadioMessage('ГЕНЕРАЛ ВОРОНОВ', '#4ade80', '«Добро пожаловать в Девятый Сектор! Здесь масштаб боёв вдвое больше — используйте Карту Сектора для высадки.»');
+}
+
+// Сохранение и загрузка Главы 3
+var ch3SaveHook = saveSectorOnly;
+saveSectorOnly = function() {
+  ch3SaveHook();
+  try {
+    var raw = localStorage.getItem(SECTOR_SAVE_KEY);
+    if (!raw) return;
+    var payload = JSON.parse(raw);
+    payload.chapter3Active = !!sectorState.chapter3Active;
+    localStorage.setItem(SECTOR_SAVE_KEY, JSON.stringify(payload));
+  } catch (e) {}
+};
+
+var ch3LoadHook = loadSectorOnly;
+loadSectorOnly = function() {
+  try {
+    var raw = localStorage.getItem(SECTOR_SAVE_KEY);
+    if (raw) {
+      var payload = JSON.parse(raw);
+      if (payload.chapter3Active && !sectorState.chapter3Active) {
+        loadChapterThreeNodes();
+      }
+    }
+  } catch (e) {}
+  ch3LoadHook();
+};
+
+// Перевод координат мыши в мировые координаты карты 1700x1300 (только в боях Главы 3)
+canvas.addEventListener('mousemove', function(e) {
+  if (!isCh3Battle() || typeof mouse === 'undefined') return;
+  var rect = canvas.getBoundingClientRect();
+  var scaleX = canvas.width / rect.width;
+  var scaleY = canvas.height / rect.height;
+  mouse.x = (e.clientX - rect.left) * scaleX + ch3Cam.x;
+  mouse.y = (e.clientY - rect.top) * scaleY + ch3Cam.y;
+});
+
+// Высадка «Перуна» на южном рубеже карты 1700x1300 (чтобы враги наступали сверху)
+if (typeof deployToNode === 'function') {
+  var ch3DeployHook = deployToNode;
+  deployToNode = function(nodeId) {
+    ch3DeployHook(nodeId);
+    if (isCh3Battle()) {
+      mech.x = ch3Cam.w / 2;
+      mech.y = ch3Cam.h - 140;
+      ch3Allies = new Array();
+      ch3MoveMarker = null;
+      if (typeof initCh3Points === 'function') initCh3Points();
+      // Переносим стартовых врагов на северный край карты
+      if (typeof enemies !== 'undefined') {
+        for (var i = 0; i < enemies.length; i++) {
+          enemies[i].x = 120 + Math.random() * (ch3Cam.w - 240);
+          enemies[i].y = 35 + Math.random() * 80;
+        }
+      }
+    }
+  };
+}
+
+// Расширение границ движения и спавна врагов на карту 1700x1300 в боях Главы 3
+var ch3UpdateHook = update;
+update = function() {
+  var wasCh3 = isCh3Battle();
+  var oldW = canvas.width;
+  var oldH = canvas.height;
+
+  if (wasCh3) {
+    // Временно подменяем размеры холста для физики движения и спавна врагов по всей карте 1700x1300
+    canvas.width = ch3Cam.w;
+    canvas.height = ch3Cam.h;
+  }
+
+  var prevEnemyLen = (wasCh3 && typeof enemies !== 'undefined') ? enemies.length : 0;
+  ch3UpdateHook();
+
+  if (wasCh3) {
+    canvas.width = oldW;
+    canvas.height = oldH;
+
+  // Все новые враги в Главе 3 появляются строго у верхней (северной) границы карты
+  if (typeof enemies !== 'undefined' && enemies.length > prevEnemyLen) {
+    for (var ne = prevEnemyLen; ne < enemies.length; ne++) {
+      enemies[ne].x = 100 + Math.random() * (ch3Cam.w - 200);
+      enemies[ne].y = 25 + Math.random() * 75;
+    }
+  }
+  updateCh3Army();
+  if (typeof updateCh3Points === 'function') updateCh3Points();
+  if (typeof updateCh3EnemyCommander === 'function') updateCh3EnemyCommander();
+
+    // Плавное слежение камеры за ТГ-7 «Перун»
+    ch3Cam.x = Math.max(0, Math.min(ch3Cam.w - canvas.width, mech.x - canvas.width / 2));
+    ch3Cam.y = Math.max(0, Math.min(ch3Cam.h - canvas.height, mech.y - canvas.height / 2));
+  } else {
+    ch3Cam.x = 0;
+    ch3Cam.y = 0;
+  }
+};
+
+// Отрисовка большой карты 1700x1300 с сохранением всей детализированной графики 1-2 глав
+var ch3MapRenderHook = draw;
+draw = function() {
+  if (!isCh3Battle()) {
+    ch3MapRenderHook();
+    return;
+  }
+
+  // 1. Заливаем экран бетонной текстурой или фоном
+  ctx.save();
+  if (typeof concretePattern !== 'undefined' && concretePattern) {
+    ctx.fillStyle = concretePattern;
+  } else {
+    ctx.fillStyle = '#222625';
+  }
+
+// Сдвигаем камеру за «Перуном»
+ctx.translate(-ch3Cam.x, -ch3Cam.y);
+ctx.fillRect(0, 0, ch3Cam.w, ch3Cam.h);
+
+// Блокируем только очистку экрана, не меняя canvas.width (иначе браузер сбросит ctx.translate!)
+var origClear = ctx.clearRect;
+ctx.clearRect = function() {};
+
+// Вызываем всю цепочку отрисовки из 1-2 глав (детализированный Перун, лазер, щит, руины, аномалии и формы врагов)
+ch3MapRenderHook();
+
+// Возвращаем очистку экрана
+ctx.clearRect = origClear;
+
+  // Красная граница периметра 1700x1300
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, ch3Cam.w - 4, ch3Cam.h - 4);
+  ctx.restore();
+
+  // 2. Мини-карта в правом нижнем углу экрана (только в Главе 3)
+  var mmW = 170;
+  var mmH = 130;
+  var mmX = canvas.width - mmW - 14;
+  var mmY = canvas.height - mmH - 14;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 15, 13, 0.88)';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.fillRect(mmX, mmY, mmW, mmH);
+  ctx.strokeRect(mmX, mmY, mmW, mmH);
+
+  // Прямоугольник текущей камеры на мини-карте
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(
+    mmX + (ch3Cam.x / ch3Cam.w) * mmW,
+    mmY + (ch3Cam.y / ch3Cam.h) * mmH,
+    (canvas.width / ch3Cam.w) * mmW,
+    (canvas.height / ch3Cam.h) * mmH
+  );
+
+  // Точки врагов на мини-карте
+  if (typeof enemies !== 'undefined') {
+    ctx.fillStyle = '#ef4444';
+    for (var eIdx = 0; eIdx < enemies.length; eIdx++) {
+      var ex = mmX + (enemies[eIdx].x / ch3Cam.w) * mmW;
+      var ey = mmY + (enemies[eIdx].y / ch3Cam.h) * mmH;
+      ctx.fillRect(ex - 1.5, ey - 1.5, 3, 3);
+    }
+  }
+
+  // Точка «Перуна» на мини-карте
+  ctx.fillStyle = '#4ade80';
+  ctx.beginPath();
+  ctx.arc(mmX + (mech.x / ch3Cam.w) * mmW, mmY + (mech.y / ch3Cam.h) * mmH, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 9px Courier New';
+  ctx.fillText('ДЕВЯТЫЙ СЕКТОР [1700x1300]', mmX + 6, mmY - 5);
+  ctx.restore();
+};
+
+var ch3ResetHook = startBattle;
+startBattle = function() {
+  if (typeof inMainMenu !== 'undefined' && inMainMenu && typeof sectorState !== 'undefined') {
+    sectorState.chapter3Active = false;
+  }
+  ch3ResetHook();
+};
+
+// Аккуратная кнопка перехода в Главу 3 строго внутри списка миссий Карты Сектора
+setInterval(function() {
+  var existing = document.getElementById('btn-goto-ch3-map');
+  if (typeof sectorState === 'undefined' || !sectorState.chapter2Active || sectorState.chapter3Active) {
+    if (existing) existing.remove();
+    return;
+  }
+  if (existing) return;
+
+  var allCh2Cleared = sectorState.nodes && sectorState.nodes.length >= 4 && sectorState.nodes.every(function(n) {
+    return n.cleared;
+  });
+  if (!allCh2Cleared) return;
+
+  var listBox = document.getElementById('sector-nodes-list');
+  if (!listBox) return;
+
+  var btn = document.createElement('button');
+  btn.id = 'btn-goto-ch3-map';
+  btn.innerText = '[ ГЛАВА 3: ДЕВЯТЫЙ СЕКТОР (КАРТА 1700x1300) → ]';
+  btn.style.cssText = 'display:block; width:100%; margin-top:10px; padding:12px; background:#1e3a2f; border:2px solid #38bdf8; color:#fff; font-family:Courier New, monospace; font-weight:bold; font-size:13px; cursor:pointer; text-align:center;';
+  btn.onclick = function() {
+    btn.remove();
+    startChapterThree();
+    if (typeof renderSectorMap === 'function') renderSectorMap();
+    if (typeof openSectorMap === 'function') openSectorMap();
+  };
+  listBox.appendChild(btn);
+}, 400);
+
+// ================= ГЛАВА 3 (ЭТАП 2): УПРАВЛЕНИЕ АРМИЕЙ СОК =================
+var ch3Allies = [];
+var ch3SquadMode = 'follow'; // 'follow' (за Перуном), 'hold' (держать позицию), 'move' (идти в точку)
+var ch3MoveMarker = null;
+
+// Вызов подкреплений на южный край карты за металлолом
+function spawnCh3Squad(unitType) {
+  if (!isCh3Battle()) return;
+  var costs = { infantry: 150, tank: 350, repair: 250 };
+  var cost = costs[unitType] || 150;
+  if (mech.scrap < cost) {
+    sayOptimist('Недостаточно металла для вызова подкрепления (' + cost + ' т)!', true);
+    return;
+  }  mech.scrap -= cost;
+  if (typeof updateHUD === 'function') updateHUD();
+
+  // Подкрепления прибывают строго с южной границы карты (по центру южного плацдарма)
+  var spawnX = (ch3Cam.w / 2) + (Math.random() - 0.5) * 260;
+  var spawnY = ch3Cam.h - 45;
+
+  if (unitType === 'infantry') {
+    // Отделение из 3 штурмовиков с гранатомётами
+    for (var i = 0; i < 3; i++) {
+      ch3Allies.push({
+        type: 'infantry',
+        x: spawnX + (i - 1) * 22,
+        y: spawnY + (i % 2) * 12,
+        hp: 160, maxHp: 160,
+        radius: 7, speed: 1.75,
+        range: 260, fireRate: 42, fireTimer: i * 10, damage: 28,
+        tx: null, ty: null
+      });
+    }
+    sayOptimist('Высажено штурмовое отделение пехоты СОК (3 бойца)!', false);
+  } else if (unitType === 'tank') {
+    ch3Allies.push({
+      type: 'tank',
+      x: spawnX, y: spawnY,
+      hp: 750, maxHp: 750,
+      radius: 17, speed: 1.25,
+      range: 340, fireRate: 65, fireTimer: 0, damage: 75,
+      tx: null, ty: null
+    });
+    sayOptimist('На позицию прибыл средний танк Т-90М «Оплот»!', false);
+  } else if (unitType === 'repair') {
+    ch3Allies.push({
+      type: 'repair',
+      x: spawnX, y: spawnY,
+      hp: 420, maxHp: 420,
+      radius: 14, speed: 1.5,
+      range: 160, fireRate: 30, fireTimer: 0, damage: 0,
+      tx: null, ty: null
+    });
+    sayOptimist('Ремонтно-эвакуационная машина БРЭМ готова к работе!', false);
+  }
+}
+
+// Управление подкреплениями и приказами с клавиатуры (только в боях Главы 3)
+window.addEventListener('keydown', function(e) {
+  if (!isCh3Battle() || isPaused || gameOver) return;
+  if (e.code === 'Digit1') spawnCh3Squad('infantry');
+  if (e.code === 'Digit2') spawnCh3Squad('tank');
+  if (e.code === 'Digit3') spawnCh3Squad('repair');
+  if (e.code === 'KeyZ') {
+    ch3SquadMode = 'follow';
+    ch3MoveMarker = null;
+    sayOptimist('Приказ армии: СЛЕДОВАТЬ ЗА «ПЕРУНОМ»!', false);
+  }
+  if (e.code === 'KeyC') {
+    ch3SquadMode = 'hold';
+    for (var i = 0; i < ch3Allies.length; i++) {
+      ch3Allies[i].tx = ch3Allies[i].x;
+      ch3Allies[i].ty = ch3Allies[i].y;
+    }
+    sayOptimist('Приказ армии: УДЕРЖИВАТЬ ТЕКУЩИЕ ПОЗИЦИИ!', false);
+  }
+});
+
+// Приказ «Идти сюда / Атака в точку курсора» на клавишу [G]
+window.addEventListener('keydown', function(e) {
+  if (!isCh3Battle() || isPaused || gameOver) return;
+  if (e.code === 'KeyG' && typeof mouse !== 'undefined') {
+    var wx = Math.max(30, Math.min(ch3Cam.w - 30, mouse.x));
+    var wy = Math.max(30, Math.min(ch3Cam.h - 30, mouse.y));
+    ch3SquadMode = 'move';
+    ch3MoveMarker = { x: wx, y: wy, timer: 180 };
+    for (var i = 0; i < ch3Allies.length; i++) {
+      var spreadAng = (i / Math.max(1, ch3Allies.length)) * Math.PI * 2;
+      ch3Allies[i].tx = wx + Math.cos(spreadAng) * (25 + (i % 3) * 20);
+      ch3Allies[i].ty = wy + Math.sin(spreadAng) * (25 + (i % 3) * 20);
+    }
+    sayOptimist('Приказ армии: ВЫДВИНУТЬСЯ В УКАЗАННЫЙ КВАДРАТ!', false);
+  }
+});
+
+// ИИ союзников: движение в строй/точку, стрельба по врагам, починка и получение урона
+function updateCh3Army() {
+  if (ch3MoveMarker && ch3MoveMarker.timer > 0) ch3MoveMarker.timer--;
+
+  for (var i = ch3Allies.length - 1; i >= 0; i--) {
+    var u = ch3Allies[i];
+
+    // 1. Выбор цели движения
+    var destX = u.x;
+    var destY = u.y;
+    if (ch3SquadMode === 'follow') {
+      var ang = (i / Math.max(1, ch3Allies.length)) * Math.PI * 2;
+      destX = mech.x + Math.cos(ang) * 75;
+      destY = mech.y + Math.sin(ang) * 75;
+    } else if ((ch3SquadMode === 'move' || ch3SquadMode === 'hold') && u.tx !== null) {
+      destX = u.tx;
+      destY = u.ty;
+    }
+
+    var dx = destX - u.x;
+    var dy = destY - u.y;
+    var dist = Math.hypot(dx, dy);
+    if (dist > 14) {
+      u.x += (dx / dist) * u.speed;
+      u.y += (dy / dist) * u.speed;
+      u.bodyAngle = Math.atan2(dy, dx);
+    }
+    if (u.bodyAngle === undefined) u.bodyAngle = -Math.PI / 2;
+    if (u.turretAngle === undefined) u.turretAngle = u.bodyAngle;
+
+    // 2. Поведение БРЭМ (ремонт «Перуна» и союзной техники)
+    if (u.type === 'repair') {
+      u.fireTimer++;
+      if (u.fireTimer >= u.fireRate) {
+        u.fireTimer = 0;
+        if (Math.hypot(mech.x - u.x, mech.y - u.y) <= u.range && mech.hp < mech.maxHp) {
+          mech.hp = Math.min(mech.maxHp, mech.hp + 18);
+          createParticles(mech.x, mech.y, '#4ade80', 4);
+        } else {
+          for (var j = 0; j < ch3Allies.length; j++) {
+            var ally = ch3Allies[j];
+            if (ally !== u && ally.hp < ally.maxHp && Math.hypot(ally.x - u.x, ally.y - u.y) <= u.range) {
+              ally.hp = Math.min(ally.maxHp, ally.hp + 20);
+              createParticles(ally.x, ally.y, '#4ade80', 3);
+              break;
+            }
+          }
+        }
+      }
+    } else {
+      // 3. Поиск ближайшего врага и огонь по нему (только для боевых юнитов)
+      var nearest = null;
+      var minDist = u.range;
+      if (typeof enemies !== 'undefined') {
+        for (var e = 0; e < enemies.length; e++) {
+          var d = Math.hypot(enemies[e].x - u.x, enemies[e].y - u.y);
+          if (d < minDist) {
+            minDist = d;
+            nearest = enemies[e];
+          }
+        }
+      }
+
+  // Поворот башни / оружия на ближайшего врага (или по ходу движения, если врагов рядом нет)
+  if (nearest) {
+    u.turretAngle = Math.atan2(nearest.y - u.y, nearest.x - u.x);
+  } else {
+    u.turretAngle = u.bodyAngle;
+  }
+
+    u.fireTimer++;
+    if (nearest && u.fireTimer >= u.fireRate) {
+      u.fireTimer = 0;
+      var fAng = u.turretAngle;
+      projectiles.push({
+        x: u.x, y: u.y,
+        vx: Math.cos(fAng) * 8,
+        vy: Math.sin(fAng) * 8,
+        type: 'player',
+        isPlayer: true,
+        isAllyShot: true,
+        damage: u.damage,
+        radius: 4,
+        life: 90
+      });
+    }
+   }
+
+    // 4. Получение урона от вражеских снарядов
+    if (typeof projectiles !== 'undefined') {
+      for (var p = projectiles.length - 1; p >= 0; p--) {
+        var pr = projectiles[p];
+        if (pr.type === 'enemy' && Math.hypot(pr.x - u.x, pr.y - u.y) < u.radius + 5) {
+          u.hp -= (pr.damage || 20);
+          projectiles.splice(p, 1);
+          createParticles(u.x, u.y, '#fb923c', 4);
+          break;
+        }
+      }
+    }
+
+  if (u.hp <= 0) {
+    createParticles(u.x, u.y, '#ef4444', 12);
+    ch3Allies.splice(i, 1);
+  }
+}
+
+// Гарантированный расчёт попаданий снарядов союзников по врагам
+if (typeof projectiles !== 'undefined' && typeof enemies !== 'undefined') {
+  for (var p = projectiles.length - 1; p >= 0; p--) {
+    var pr = projectiles[p];
+    if (!pr.isAllyShot) continue;
+    for (var e = enemies.length - 1; e >= 0; e--) {
+      var en = enemies[e];
+      if (Math.hypot(pr.x - en.x, pr.y - en.y) <= (en.radius || 14) + 6) {
+        en.hp -= (pr.damage || 30);
+        createParticles(pr.x, pr.y, '#38bdf8', 5);
+        projectiles.splice(p, 1);
+
+        if (en.hp <= 0) {
+          createParticles(en.x, en.y, '#fb923c', 14);
+          if (typeof wrecks !== 'undefined') {
+            wrecks.push({ x: en.x, y: en.y, value: en.scrapValue || 20, radius: en.radius || 12 });
+          }
+          enemies.splice(e, 1);
+          if (typeof planetKilledCount !== 'undefined') planetKilledCount++;
+          if (typeof updatePlanetHUD === 'function') updatePlanetHUD();
+        }
+        break;
+      }
+    }
+  }
+}
+}
+
+// Отрисовка союзных юнитов, маркера приказа ПКМ и панели управления армией в Главе 3
+var ch3ArmyDrawHook = draw;
+draw = function() {
+  ch3ArmyDrawHook();
+  if (!isCh3Battle()) return;
+
+  ctx.save();
+  ctx.translate(-ch3Cam.x, -ch3Cam.y);
+
+  // Зелёный маркер приказа ПКМ на земле
+  if (ch3MoveMarker && ch3MoveMarker.timer > 0) {
+    ctx.strokeStyle = 'rgba(74, 222, 128, ' + Math.min(1, ch3MoveMarker.timer / 60) + ')';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(ch3MoveMarker.x, ch3MoveMarker.y, 16, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Отрисовка бойцов и техники СОК
+  for (var i = 0; i < ch3Allies.length; i++) {
+    var u = ch3Allies[i];
+    ctx.save();
+    ctx.translate(u.x, u.y);
+
+    var bAng = u.bodyAngle !== undefined ? u.bodyAngle : -Math.PI / 2;
+    var tAng = u.turretAngle !== undefined ? u.turretAngle : bAng;
+
+    if (u.type === 'infantry') {
+      ctx.save();
+      ctx.rotate(tAng);
+      // Плечи и бронежилет штурмовика
+      ctx.fillStyle = '#166534';
+      ctx.strokeStyle = '#86efac';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(-4, -7, 8, 14);
+      ctx.strokeRect(-4, -7, 8, 14);
+      // Тактический рюкзак за спиной
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-7, -4, 3, 8);
+      // Штурмовая винтовка / гранатомёт в руках
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(2, 1.5, 11, 2.5);
+      // Каска бойца
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+    } else if (u.type === 'tank') {
+      // 1. Поворот корпуса и гусениц по направлению движения
+      ctx.save();
+      ctx.rotate(bAng);
+      // Гусеницы
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-17, -14, 34, 4);
+      ctx.fillRect(-17, 10, 34, 4);
+      // Бронекорпус Т-90М
+      ctx.fillStyle = '#15803d';
+      ctx.strokeStyle = '#86efac';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(-15, -10, 30, 20);
+      ctx.strokeRect(-15, -10, 30, 20);
+      // Носовая бронеплита и кормовые баки
+      ctx.fillStyle = '#166534';
+      ctx.fillRect(10, -9, 5, 18);
+      ctx.fillStyle = '#064e3b';
+      ctx.fillRect(-15, -7, 4, 14);
+      ctx.restore();
+
+      // 2. Независимый поворот башни и пушки на врага
+      ctx.save();
+      ctx.rotate(tAng);
+      // Ствол танковой пушки с дульным тормозом
+      ctx.fillStyle = '#bbf7d0';
+      ctx.fillRect(4, -2.5, 20, 5);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(21, -3.5, 4, 7);
+      // Бронированная башня
+      ctx.fillStyle = '#16a34a';
+      ctx.strokeStyle = '#dcfce7';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Командирский люк
+      ctx.fillStyle = '#065f46';
+      ctx.beginPath();
+      ctx.arc(-2, -2, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+    } else if (u.type === 'repair') {
+      // Детализированный грузовик БРЭМ с кабиной, колёсами и белой аптечкой на кузове
+      ctx.save();
+      ctx.rotate(bAng);
+      // 6 колёс
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-15, -12, 7, 3);
+      ctx.fillRect(-3, -12, 7, 3);
+      ctx.fillRect(8, -12, 7, 3);
+      ctx.fillRect(-15, 9, 7, 3);
+      ctx.fillRect(-3, 9, 7, 3);
+      ctx.fillRect(8, 9, 7, 3);
+
+      // Передняя бронированная кабина водителя
+      ctx.fillStyle = '#0369a1';
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(6, -9, 10, 18);
+      ctx.strokeRect(6, -9, 10, 18);
+      // Лобовое стекло
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(12, -7, 3, 14);
+
+      // Задний ремонтный кузов-фургон
+      ctx.fillStyle = '#0284c7';
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(-17, -10, 22, 20);
+      ctx.strokeRect(-17, -10, 22, 20);
+
+      // Белый квадрат аптечки и красный крест на крыше кузова
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-12, -6, 12, 12);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-7, -4.5, 2.5, 9);
+      ctx.fillRect(-10.5, -1.25, 9, 2.5);
+      ctx.restore();
+    }
+
+    // Полоска HP союзника
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-14, -u.radius - 8, 28, 3.5);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(-14, -u.radius - 8, 28 * Math.max(0, u.hp / u.maxHp), 3.5);
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  // Тактическая панель команд армии (внизу слева на экране)
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 15, 13, 0.88)';
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(14, canvas.height - 82, 430, 68);
+  ctx.strokeRect(14, canvas.height - 82, 430, 68);
+
+  ctx.fillStyle = '#4ade80';
+  ctx.font = 'bold 11px Courier New';
+  var modeText = ch3SquadMode === 'follow' ? 'ЗА ПЕРУНОМ' : (ch3SquadMode === 'hold' ? 'ОБОРОНА' : 'АТАКА В ТОЧКУ');
+  ctx.fillText('АРМИЯ СОК [' + ch3Allies.length + ' ЕД.] | ПРИКАЗ: ' + modeText, 24, canvas.height - 64);
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '11px Courier New';
+  ctx.fillText(' Пехота (150т)  Танк (350т)  БРЭМ (250т)', 24, canvas.height - 44);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('[G] Точка атаки   [Z] За мной   [C] Держать строй', 24, canvas.height - 25);
+  ctx.restore();
+};
+
+// ================= ГЛАВА 3 (ЭТАП 3): СТРАТЕГИЧЕСКИЕ ТОЧКИ ЗАХВАТА И БОНУСЫ =================
+var ch3Points = new Array();
+var ch3BonusTimer = 0;
+var ch3VictoryShown = (localStorage.getItem('ch3_victory_done') === '1');
+
+function initCh3Points() {
+  ch3Points = new Array();
+  ch3BonusTimer = 0;
+
+  // Точка А (Запад): Узел связи — ускоряет перезарядку и дальность союзной армии
+  ch3Points.push({
+    id: 'alpha',
+    code: 'А',
+    name: 'Узел связи «Альфа»',
+    bonusDesc: '+30% скорострельность армии',
+    x: 340,
+    y: 760,
+    radius: 105,
+    progress: 0,
+    captured: false
+  });
+
+  // Точка Б (Центр): Топливно-сырьевой склад — приносит +75 т металла каждые 10 сек
+  ch3Points.push({
+    id: 'beta',
+    code: 'Б',
+    name: 'Склад «Бета»',
+    bonusDesc: '+75 т металла / 10 сек',
+    x: 850,
+    y: 560,
+    radius: 105,
+    progress: 0,
+    captured: false
+  });
+
+  // Точка В (Восток): Артиллерийская батарея — бьёт залпами по скоплениям врагов
+  ch3Points.push({
+    id: 'gamma',
+    code: 'В',
+    name: 'Батарея «Гамма»',
+    bonusDesc: 'Артудар (6 залпов) / 5 сек',
+    x: 1360,
+    y: 760,
+    radius: 105,
+    progress: 0,
+    captured: false
+  });
+}
+
+function updateCh3Points() {
+  if (!ch3Points || ch3Points.length === 0) return;
+
+  for (var i = 0; i < ch3Points.length; i++) {
+    var pt = ch3Points[i];
+
+    // Проверяем, есть ли «Перун» или союзные бойцы внутри периметра точки
+    var friendlyCount = 0;
+    if (Math.hypot(mech.x - pt.x, mech.y - pt.y) <= pt.radius) friendlyCount++;
+    for (var a = 0; a < ch3Allies.length; a++) {
+      if (Math.hypot(ch3Allies[a].x - pt.x, ch3Allies[a].y - pt.y) <= pt.radius) friendlyCount++;
+    }
+
+    // Проверяем, есть ли враги внутри круга точки
+    var enemyInside = false;
+    if (typeof enemies !== 'undefined') {
+      for (var e = 0; e < enemies.length; e++) {
+        if (Math.hypot(enemies[e].x - pt.x, enemies[e].y - pt.y) <= pt.radius) {
+          enemyInside = true;
+          break;
+        }
+      }
+    }
+
+    // Если враги зашли на захваченную точку без наших войск — они отбивают её!
+    if (pt.captured) {
+      if (enemyInside && friendlyCount === 0) {
+        pt.progress = Math.max(0, pt.progress - 0.25);
+        if (pt.progress < 100) {
+          pt.captured = false;
+          sayOptimist('ВНИМАНИЕ! Противник прорвался на точку «' + pt.name + '» и сбивает захват!', true);
+        }
+      }
+      continue;
+    }
+
+    if (friendlyCount > 0 && !enemyInside) {
+      // Чем больше бойцов на точке, тем быстрее поднимается флаг (~10-12 сек)
+      pt.progress = Math.min(100, pt.progress + 0.14 + Math.min(3, friendlyCount) * 0.04);
+      if (pt.progress >= 100) {
+        pt.captured = true;
+        createParticles(pt.x, pt.y, '#4ade80', 25);
+        sayOptimist('Точка «' + pt.name + '» захвачена! Активирован бонус: ' + pt.bonusDesc, true);
+
+        // Если захвачена точка «Альфа» — сразу ускоряем стрельбу всей армии
+        if (pt.id === 'alpha') {
+          for (var u = 0; u < ch3Allies.length; u++) {
+            ch3Allies[u].fireRate = Math.max(18, Math.floor(ch3Allies[u].fireRate * 0.7));
+            ch3Allies[u].range += 60;
+          }
+        }
+      }
+    } else if (friendlyCount === 0 && pt.progress > 0) {
+      // Медленный откат, если ушли с недозахваченной точки
+      pt.progress = Math.max(0, pt.progress - 0.04);
+    }
+  }
+  // Частый артудар «Батареи Гамма» каждые 5 секунд (300 кадров) по 6 целям
+  for (var g = 0; g < ch3Points.length; g++) {
+    var gPt = ch3Points[g];
+    if (gPt.id === 'gamma' && gPt.captured) {
+      gPt.gammaCd = (gPt.gammaCd || 0) + 1;
+      if (gPt.gammaCd >= 300 && typeof enemies !== 'undefined' && enemies.length > 0) {
+        gPt.gammaCd = 0;
+        if (!window.ch3ArtyStrikes) window.ch3ArtyStrikes = new Array();
+        var strikes = Math.min(6, enemies.length);
+        for (var s = 0; s < strikes; s++) {
+          var target = enemies[Math.floor(Math.random() * enemies.length)];
+          if (!target) continue;
+          window.ch3ArtyStrikes.push({
+            x: target.x + (Math.random() - 0.5) * 35,
+            y: target.y + (Math.random() - 0.5) * 35,
+            timer: 25 + s * 10,
+            exploded: false,
+            waveRadius: 0
+          });
+        }
+      }
+    }
+  }
+}
+
+// Отрисовка 3 стратегических точек, флагов, прогресса захвата и индикатора на мини-карте
+var ch3PointsDrawHook = draw;
+draw = function() {
+  ch3PointsDrawHook();
+  if (!isCh3Battle() || !ch3Points || ch3Points.length === 0) return;
+
+  ctx.save();
+  ctx.translate(-ch3Cam.x, -ch3Cam.y);
+
+  for (var i = 0; i < ch3Points.length; i++) {
+    var pt = ch3Points[i];
+    var color = pt.captured ? '#4ade80' : (pt.progress > 0 ? '#facc15' : '#38bdf8');
+
+    // Зона захвата на земле
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+    ctx.fillStyle = pt.captured ? 'rgba(74, 222, 128, 0.10)' : 'rgba(56, 189, 248, 0.08)';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash(pt.captured ? new Array() : new Array(8, 6));
+    ctx.stroke();
+    ctx.setLineDash(new Array());
+
+    // Флагшток в центре точки
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(pt.x - 2, pt.y - 26, 4, 28);
+
+    // Полотнище флага (поднимается по мере захвата)
+    var flagY = pt.y - 6 - (pt.progress / 100) * 18;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(pt.x + 2, flagY);
+    ctx.lineTo(pt.x + 24, flagY + 6);
+    ctx.lineTo(pt.x + 2, flagY + 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Подпись точки и прогресс
+    ctx.fillStyle = color;
+    ctx.font = 'bold 12px Courier New';
+    ctx.textAlign = 'center';
+    ctx.fillText('[' + pt.code + '] ' + pt.name, pt.x, pt.y + 22);
+
+    if (!pt.captured) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(pt.x - 40, pt.y + 28, 80, 6);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(pt.x - 40, pt.y + 28, 80 * (pt.progress / 100), 6);
+    } else {
+      ctx.fillStyle = '#86efac';
+      ctx.font = '10px Courier New';
+      ctx.fillText(pt.bonusDesc, pt.x, pt.y + 35);
+    }
+  }
+
+  // Отрисовка и взрыв снарядов «Батареи Гамма»
+  if (window.ch3ArtyStrikes && window.ch3ArtyStrikes.length > 0) {
+    for (var st = window.ch3ArtyStrikes.length - 1; st >= 0; st--) {
+      var strike = window.ch3ArtyStrikes[st];
+      if (!strike.exploded) {
+        strike.timer--;
+        // Красный круг целеуказания на земле
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(strike.x, strike.y, 26, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Падающий с неба артиллерийский снаряд
+        var dropY = strike.y - strike.timer * 14;
+        ctx.fillStyle = '#fb923c';
+        ctx.fillRect(strike.x - 3, dropY - 12, 6, 16);
+
+        if (strike.timer <= 0) {
+          strike.exploded = true;
+          strike.waveRadius = 15;
+          if (typeof playExplosionSound === 'function') playExplosionSound();
+          createParticles(strike.x, strike.y, '#f97316', 32);
+          createParticles(strike.x, strike.y, '#fef08a', 18);
+
+          // Урон по площади (радиус 105px) всем врагам в зоне разрыва
+          if (typeof enemies !== 'undefined') {
+            for (var e = enemies.length - 1; e >= 0; e--) {
+              var en = enemies[e];
+              if (Math.hypot(en.x - strike.x, en.y - strike.y) <= 105) {
+                en.hp -= 380;
+                if (en.hp <= 0) {
+                  if (typeof scrapItems !== 'undefined') {
+                    scrapItems.push({ x: en.x, y: en.y, value: en.scrapValue || 20 });
+                  }
+                  enemies.splice(e, 1);
+                  if (typeof planetKilledCount !== 'undefined') planetKilledCount++;
+                }
+              }
+            }
+            if (typeof updatePlanetHUD === 'function') updatePlanetHUD();
+          }
+        }
+      } else {
+        // Расширяющаяся ударная волна взрыва
+        strike.waveRadius += 7;
+        var alpha = Math.max(0, 1 - strike.waveRadius / 115);
+        ctx.strokeStyle = 'rgba(251, 146, 60, ' + alpha + ')';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(strike.x, strike.y, strike.waveRadius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (strike.waveRadius >= 115) {
+          window.ch3ArtyStrikes.splice(st, 1);
+        }
+      }
+    }
+  }
+
+  ctx.restore();
+
+  // Отображение 3 стратегических точек на мини-карте (в правом нижнем углу)
+  var mmW = 170;
+  var mmH = 130;
+  var mmX = canvas.width - mmW - 14;
+  var mmY = canvas.height - mmH - 14;
+
+  ctx.save();
+  for (var m = 0; m < ch3Points.length; m++) {
+    var mpt = ch3Points[m];
+    var mx = mmX + (mpt.x / ch3Cam.w) * mmW;
+    var my = mmY + (mpt.y / ch3Cam.h) * mmH;
+    ctx.fillStyle = mpt.captured ? '#4ade80' : '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(mx, my, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // Компактный статус захвата точек в левом верхнем углу экрана
+  var capturedCount = 0;
+  for (var c = 0; c < ch3Points.length; c++) {
+    if (ch3Points[c].captured) capturedCount++;
+  }
+  ctx.fillStyle = 'rgba(10, 15, 13, 0.85)';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(14, 14, 240, 32);
+  ctx.strokeRect(14, 14, 240, 32);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 12px Courier New';
+  ctx.textAlign = 'left';
+  ctx.fillText('СТРАТЕГ. ТОЧКИ: ' + capturedCount + ' / 3', 24, 34);
+  ctx.restore();
+};
+
+// Финальное окно победы Главы 3 и Орден Маршала Девятого Сектора после штурма Цитадели-09
+function showChapterThreeVictoryModal() {
+  if (ch3VictoryShown) return;
+  ch3VictoryShown = true;
+  localStorage.setItem('ch3_victory_done', '1');
+
+  if (typeof mech !== 'undefined') mech.scrap += 5000;
+  if (typeof updateHUD === 'function') updateHUD();
+  if (typeof renderBaseUI === 'function') renderBaseUI();
+  if (typeof saveGameProgress === 'function') saveGameProgress();
+
+  var win3 = document.createElement('div');
+  win3.id = 'ch3-victory-modal';
+  win3.style.cssText = 'display:flex; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(5,9,8,0.94); justify-content:center; align-items:center; z-index:285; padding:20px; box-sizing:border-box;';
+  win3.innerHTML =
+    '<div style="border:2px solid #38bdf8; background:#111614; padding:24px 28px; width:620px; max-width:95%; text-align:left; box-shadow:0 0 40px rgba(56,189,248,0.3);">' +
+      '<div style="font-size:11px; color:#38bdf8; letter-spacing:1.5px; margin-bottom:4px;">ОПЕРАЦИЯ «ЖЕЛЕЗНЫЙ КЛИН» ЗАВЕРШЕНА // ГЛАВА 3 ПРОЙДЕНА</div>' +
+      '<h2 style="color:#4ade80; border-bottom:1px solid #2d4a3e; padding-bottom:8px; margin-top:0;">ПОБЕДА: «ЦИТАДЕЛЬ-09» ПОД КОНТРОЛЕМ СОК</h2>' +
+      '<div style="font-size:12px; color:#e2e8f0; line-height:1.55; display:flex; flex-direction:column; gap:10px; margin-bottom:16px;">' +
+        '<p style="margin:0;"><b style="color:#38bdf8;">ИИ «ОПТИМИСТ»:</b> «Все стратегические узлы Девятого Сектора захвачены, сборочные конвейеры „Цитадели-09“ остановлены. Фронт полностью стабилизирован!»</p>' +
+        '<p style="margin:0;"><b style="color:#fb923c;">АГЕНТ КИЧ:</b> «Отличное взаимодействие с пехотой и бронетехникой! Мы удержали ключевые высоты без лишних потерь.»</p>' +
+        '<p style="margin:0;"><b style="color:#4ade80;">ГЕНЕРАЛ ВОРОНОВ:</b> «За блестящее командование тактической группой вам присвоен <span style="color:#facc15; font-weight:bold;">Орден Маршала Девятого Сектора</span> и выделено <span style="color:#facc15; font-weight:bold;">+5000 металлолома</span>!»</p>' +
+      '</div>' +
+      '<button onclick="document.getElementById(\'ch3-victory-modal\').remove();" style="width:100%; cursor:pointer; text-align:center; background:#1e3a2f; border:2px solid #38bdf8; color:#fff; font-weight:bold; font-size:13px; padding:12px;">[ ПРИНЯТЬ НАГРАДУ И ВЕРНУТЬСЯ НА БАЗУ ]</button>' +
+    '</div>';
+  document.getElementById('game-container').appendChild(win3);
+}
+// Проверка завершения 4-й миссии Главы 3 и добавление Ордена в «медали-достижения»
+setInterval(function() {
+if (!ch3VictoryShown && typeof sectorState !== 'undefined' && sectorState.chapter3Active && inBaseMode && sectorState.nodes) {
+for (var i = 0; i < sectorState.nodes.length; i++) {
+if (sectorState.nodes[i].id === 'ch3_citadel09' && sectorState.nodes[i].cleared) {
+if (!window._ch3VictoryTimerStarted) {
+window._ch3VictoryTimerStarted = true;
+setTimeout(showChapterThreeVictoryModal, 4000);
+}
+break;
+}
+}
+}
+if (document.getElementById('card-order-sector9')) return;
+var nodes = document.querySelectorAll('div, h2, h3');
+for (var j = 0; j < nodes.length; j++) {
+if (nodes[j].textContent && nodes[j].textContent.trim().toLowerCase() === 'медали-достижения') {
+var modalBox = nodes[j].parentElement;
+if (!modalBox) continue;
+var closeBtn = modalBox.querySelector('button');
+var hasOrder9 = (localStorage.getItem('ch3_victory_done') === '1');
+var card = document.createElement('div');
+card.id = 'card-order-sector9';
+card.style.cssText = 'border-top:1px solid #334155; padding:10px 0; margin-top:6px; text-align:left; font-family:Courier New, monospace;';
+card.innerHTML =
+  '<div style="text-align:center; font-weight:bold; font-size:13px; color:' + (hasOrder9 ? '#facc15' : '#64748b') + ';">' +
+    'Орден Маршала Девятого Сектора ' + (hasOrder9 ? '[ПОЛУЧЕНА]' : '[НЕ ПОЛУЧЕНА]') +
+  '</div>' +
+  '<div style="font-size:12px; color:' + (hasOrder9 ? '#e2e8f0' : '#64748b') + '; margin-top:4px;">' +
+    'Пройти Главу 3 «Железный клин» и захватить укрепрайон «Цитадель-09»' +
+  '</div>';
+if (closeBtn) modalBox.insertBefore(card, closeBtn);
+else modalBox.appendChild(card);
+break;
+}
+}
+}, 500);
+
+// ================= ГЛАВА 3: ИИ-КОМАНДИР ВРАЖЕСКОЙ ОРДЫ =================
+var ch3AiTick = 0;
+
+function updateCh3EnemyCommander() {
+  if (!isCh3Battle() || typeof enemies === 'undefined' || enemies.length === 0) return;
+  ch3AiTick++;
+
+  // Назначаем тактическую роль сразу каждому новому врагу при появлении
+  for (var i = 0; i < enemies.length; i++) {
+    var en = enemies[i];
+    if (!en.aiRole) {
+      var r = Math.random();
+      if (r < 0.35) en.aiRole = 'capture';          // 35% — отбивать захваченные/захватываемые точки
+      else if (r < 0.65) en.aiRole = 'hunt_allies'; // 30% — атаковать союзные танки, пехоту и БРЭМ
+      else if (r < 0.85) en.aiRole = 'flank';       // 20% — фланговый обход слева/справа
+      else en.aiRole = 'assault';                   // 15% — лобовой штурм «Перуна»
+      en.flankSide = (i % 2 === 0) ? 1 : -1;
+    }
+  }
+
+  for (var j = 0; j < enemies.length; j++) {
+    var e = enemies[j];
+    var tx = mech.x;
+    var ty = mech.y;
+    var hasCustomTarget = false;
+
+    // 1. Роль «Контратака на точки» (35%)
+    if (e.aiRole === 'capture' && typeof ch3Points !== 'undefined' && ch3Points.length > 0) {
+      var targetPt = null;
+      var minPtDist = 99999;
+      for (var p = 0; p < ch3Points.length; p++) {
+        if (ch3Points[p].captured || ch3Points[p].progress > 5) {
+          var dPt = Math.hypot(ch3Points[p].x - e.x, ch3Points[p].y - e.y);
+          if (dPt < minPtDist) {
+            minPtDist = dPt;
+            targetPt = ch3Points[p];
+          }
+        }
+      }
+      if (targetPt) {
+        tx = targetPt.x;
+        ty = targetPt.y;
+        hasCustomTarget = true;
+      }
+    }
+
+    // 2. Роль «Охота на союзников» (30%)
+    if (!hasCustomTarget && e.aiRole === 'hunt_allies' && typeof ch3Allies !== 'undefined' && ch3Allies.length > 0) {
+      var nearestAlly = null;
+      var minAllyDist = 99999;
+      for (var a = 0; a < ch3Allies.length; a++) {
+        var dAl = Math.hypot(ch3Allies[a].x - e.x, ch3Allies[a].y - e.y);
+        if (dAl < minAllyDist) {
+          minAllyDist = dAl;
+          nearestAlly = ch3Allies[a];
+        }
+      }
+      if (nearestAlly) {
+        tx = nearestAlly.x;
+        ty = nearestAlly.y;
+        hasCustomTarget = true;
+      }
+    }
+
+    // 3. Роль «Фланговые обходы» (20%)
+    if (!hasCustomTarget && e.aiRole === 'flank') {
+      var distToMech = Math.hypot(mech.x - e.x, mech.y - e.y);
+      if (distToMech > 240) {
+        var angToMech = Math.atan2(mech.y - e.y, mech.x - e.x);
+        var sideAng = angToMech + (e.flankSide || 1) * 0.95;
+        tx = e.x + Math.cos(sideAng) * 200;
+        ty = e.y + Math.sin(sideAng) * 200;
+        hasCustomTarget = true;
+      }
+    }
+
+    // Движение к выбранной тактической цели
+    if (hasCustomTarget) {
+      var spd = e.speed || 1.2;
+      var toMechAng = Math.atan2(mech.y - e.y, mech.x - e.x);
+      var toGoalAng = Math.atan2(ty - e.y, tx - e.x);
+      var distGoal = Math.hypot(tx - e.x, ty - e.y);
+
+      e.x -= Math.cos(toMechAng) * spd;
+      e.y -= Math.sin(toMechAng) * spd;
+      if (distGoal > 35) {
+        e.x += Math.cos(toGoalAng) * spd;
+        e.y += Math.sin(toGoalAng) * spd;
+      }
+      e.x = Math.max(25, Math.min(ch3Cam.w - 25, e.x));
+      e.y = Math.max(25, Math.min(ch3Cam.h - 25, e.y));
+    }
+
+    // Прицельный огонь по союзникам СОК (если союзник ближе «Перуна» и в зоне огня)
+    if (typeof ch3Allies !== 'undefined' && ch3Allies.length > 0 && typeof projectiles !== 'undefined') {
+      var closestAlly = null;
+      var minShootDist = 330;
+      for (var k = 0; k < ch3Allies.length; k++) {
+        var dShoot = Math.hypot(ch3Allies[k].x - e.x, ch3Allies[k].y - e.y);
+        if (dShoot < minShootDist) {
+          minShootDist = dShoot;
+          closestAlly = ch3Allies[k];
+        }
+      }
+      var distToPlayer = Math.hypot(mech.x - e.x, mech.y - e.y);
+      if (closestAlly && minShootDist < distToPlayer) {
+        e.fireTimer = 0; // Подавляем выстрел в Перуна, чтобы враг стрелял именно в союзника
+        e.allyShootCd = (e.allyShootCd || 0) + 1;
+        if (e.allyShootCd >= 85) {
+          e.allyShootCd = 0;
+          var sAng = Math.atan2(closestAlly.y - e.y, closestAlly.x - e.x);
+          projectiles.push({
+            x: e.x, y: e.y,
+            vx: Math.cos(sAng) * 5.2,
+            vy: Math.sin(sAng) * 5.2,
+            type: 'enemy',
+            damage: e.type === 'tank' ? 65 : 25
+          });
+        }
+      }
+    }
+  }
+}
+
  draw();
+
+// ================= МОБИЛЬНАЯ АДАПТАЦИЯ И СЕНСОРНОЕ УПРАВЛЕНИЕ =================
+(function initMobileSupport() {
+  // 1. Добавляем мета-тег viewport для корректного масштабирования на телефонах
+  var metaVp = document.querySelector('meta[name="viewport"]');
+  if (!metaVp) {
+    metaVp = document.createElement('meta');
+    metaVp.name = 'viewport';
+    document.head.appendChild(metaVp);
+  }
+  metaVp.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+
+  // 2. Адаптивные стили для экранов смартфонов (ширина <= 950px или сенсорный ввод)
+  var mobileStyle = document.createElement('style');
+  mobileStyle.innerHTML =
+    'html, body { touch-action: none; overscroll-behavior: none; }' +
+    '#game-container { position: relative !important; }' +
+    '@media (max-width: 950px), (pointer: coarse) {' +
+      'body { flex-direction: column !important; height: 100dvh !important; overflow: hidden !important; }' +
+      '#game-container { width: 100% !important; height: 64dvh !important; flex-grow: 0 !important; }' +
+      '#simCanvas { width: 100% !important; height: 100% !important; object-fit: contain !important; border: none !important; }' +
+      '#hud { width: 100% !important; height: 36dvh !important; border-left: none !important; border-top: 2px solid #2d4a3e !important; padding: 8px 10px !important; font-size: 11px !important; overflow-y: auto !important; -webkit-overflow-scrolling: touch !important; }' +
+      '#hud h2 { font-size: 13px !important; margin-bottom: 6px !important; }' +
+      '#hud button { padding: 9px 8px !important; font-size: 11px !important; margin-bottom: 5px !important; }' +
+      '.stat-block { padding: 6px !important; margin-bottom: 6px !important; }' +
+      '#optimist-box { min-height: 48px !important; font-size: 11px !important; padding: 6px !important; }' +
+      '.controls-hint { display: none !important; }' +
+      '#base-ui-panel { bottom: 4px !important; padding: 6px 8px !important; max-height: 58dvh !important; overflow-y: auto !important; }' +
+      '#main-menu-overlay > div { flex-direction: column !important; overflow-y: auto !important; max-height: 96% !important; }' +
+    '}' +
+    '.mob-btn {' +
+      'background: rgba(17, 24, 22, 0.85); border: 2px solid #4ade80; color: #fff;' +
+      'font-family: "Courier New", monospace; font-weight: bold; font-size: 11px;' +
+      'border-radius: 10px; display: flex; align-items: center; justify-content: center;' +
+      'text-align: center; user-select: none; -webkit-user-select: none; touch-action: none;' +
+      'box-shadow: 0 0 10px rgba(0,0,0,0.6);' +
+    '}' +
+    '@media (orientation: landscape) and (pointer: coarse) {' +
+      'body { flex-direction: row !important; }' +
+      '#game-container { width: auto !important; height: 100dvh !important; flex: 1 !important; }' +
+      '#hud { width: 260px !important; height: 100dvh !important; border-top: none !important; border-left: 2px solid #2d4a3e !important; }' +
+    '}' +
+    '.mob-btn:active, .mob-btn.pressed { transform: scale(0.93); background: rgba(74, 222, 128, 0.35); }';
+  document.head.appendChild(mobileStyle);
+
+  // 3. Пересчёт координат касания на холсте с учётом масштабирования (object-fit: contain)
+  function updateAimFromTouch(clientX, clientY) {
+    if (typeof canvas === 'undefined' || typeof mouse === 'undefined') return;
+    var rect = canvas.getBoundingClientRect();
+    var scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+    var renderW = canvas.width * scale;
+    var renderH = canvas.height * scale;
+    var offsetX = rect.left + (rect.width - renderW) / 2;
+    var offsetY = rect.top + (rect.height - renderH) / 2;
+
+    var lx = Math.max(0, Math.min(canvas.width, (clientX - offsetX) / scale));
+    var ly = Math.max(0, Math.min(canvas.height, (clientY - offsetY) / scale));
+
+    if (typeof isCh3Battle === 'function' && isCh3Battle() && typeof ch3Cam !== 'undefined') {
+      mouse.x = lx + ch3Cam.x;
+      mouse.y = ly + ch3Cam.y;
+    } else {
+      mouse.x = lx;
+      mouse.y = ly;
+    }
+  }
+  // Наведение прицела касанием по игровому полю (с поддержкой мультитача)
+  var aimTouchId = null;
+  canvas.addEventListener('touchstart', function(e) {
+    if (typeof initAudio === 'function') initAudio();
+    if (aimTouchId !== null) return;
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      var t = e.changedTouches[i];
+      if (t.identifier !== joyTouchId) {
+        aimTouchId = t.identifier;
+        updateAimFromTouch(t.clientX, t.clientY);
+        break;
+      }
+    }
+  }, { passive: true });
+
+  canvas.addEventListener('touchmove', function(e) {
+    if (aimTouchId === null) return;
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      var t = e.changedTouches[i];
+      if (t.identifier === aimTouchId) {
+        updateAimFromTouch(t.clientX, t.clientY);
+        break;
+      }
+    }
+  }, { passive: true });
+
+  function endAimTouch(e) {
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === aimTouchId) {
+        aimTouchId = null;
+        break;
+      }
+    }
+  }
+  canvas.addEventListener('touchend', endAimTouch);
+  canvas.addEventListener('touchcancel', endAimTouch);
+
+  // 4. Контейнер сенсорного управления (Виртуальный джойстик + Боевые кнопки)
+  var gameBox = document.getElementById('game-container');
+  var touchLayer = document.createElement('div');
+  touchLayer.id = 'mobile-touch-controls';
+  touchLayer.style.cssText = 'position:absolute; inset:0; pointer-events:none; z-index:160; display:none;';
+  gameBox.appendChild(touchLayer);
+
+  // Показываем сенсорное управление на тач-устройствах или узких экранах
+  function checkMobileVisibility() {
+    var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || (window.innerWidth <= 950);
+    var hideInMenus = (typeof inMainMenu !== 'undefined' && inMainMenu) ||
+                      (typeof inBaseMode !== 'undefined' && inBaseMode);
+    var visible = isTouch && !hideInMenus;
+    touchLayer.style.display = visible ? 'block' : 'none';
+    if (!visible) {
+      if (typeof mech !== 'undefined') mech.laserActive = false;
+      if (typeof resetJoystick === 'function') resetJoystick();
+    }
+  }
+
+  setInterval(checkMobileVisibility, 300);
+
+  // Левый стик (Движение WASD + Авто-форсаж при отклонении до края)
+  var joyBase = document.createElement('div');
+  joyBase.style.cssText = 'position:absolute; left:16px; bottom:16px; width:104px; height:104px; border-radius:50%; background:rgba(15,23,20,0.55); border:2px solid rgba(74,222,128,0.55); pointer-events:auto; touch-action:none;';
+  var joyStick = document.createElement('div');
+  joyStick.style.cssText = 'position:absolute; left:32px; top:32px; width:40px; height:40px; border-radius:50%; background:rgba(74,222,128,0.75); border:2px solid #fff; pointer-events:none;';
+  joyBase.appendChild(joyStick);
+  touchLayer.appendChild(joyBase);
+
+  var joyTouchId = null;
+  function resetJoystick() {
+    joyTouchId = null;
+    joyStick.style.left = '32px';
+    joyStick.style.top = '32px';
+    if (typeof keys !== 'undefined') {
+      keys['KeyW'] = false; keys['KeyS'] = false;
+      keys['KeyA'] = false; keys['KeyD'] = false;
+      keys['ShiftLeft'] = false;
+    }
+  }
+
+  function handleJoystickMove(touch) {
+    var rect = joyBase.getBoundingClientRect();
+    var cx = rect.left + rect.width / 2;
+    var cy = rect.top + rect.height / 2;
+    var dx = touch.clientX - cx;
+    var dy = touch.clientY - cy;
+    var maxR = 36;
+    var dist = Math.hypot(dx, dy);
+    var clamped = Math.min(dist, maxR);
+    var ang = Math.atan2(dy, dx);
+
+    var kx = Math.cos(ang) * clamped;
+    var ky = Math.sin(ang) * clamped;
+    joyStick.style.left = (32 + kx) + 'px';
+    joyStick.style.top = (32 + ky) + 'px';
+
+    if (typeof keys !== 'undefined') {
+      var deadzone = 10;
+      keys['KeyW'] = dy < -deadzone;
+      keys['KeyS'] = dy > deadzone;
+      keys['KeyA'] = dx < -deadzone;
+      keys['KeyD'] = dx > deadzone;
+      keys['ShiftLeft'] = dist > 30; // Форсаж при полном отклонении стика
+    }
+  }
+
+  joyBase.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    if (typeof initAudio === 'function') initAudio();
+    if (joyTouchId === null && e.changedTouches.length > 0) {
+      joyTouchId = e.changedTouches[0].identifier;
+      handleJoystickMove(e.changedTouches[0]);
+    }
+  }, { passive: false });
+
+  joyBase.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === joyTouchId) {
+        handleJoystickMove(e.changedTouches[i]);
+      }
+    }
+  }, { passive: false });
+
+  joyBase.addEventListener('touchend', function(e) {
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === joyTouchId) resetJoystick();
+    }
+  });
+  joyBase.addEventListener('touchcancel', resetJoystick);
+
+  // Правый блок кнопок действий (Огонь, Лазер, Сваи, Град, Щит)
+  var actionsPad = document.createElement('div');
+  actionsPad.style.cssText = 'position:absolute; right:14px; bottom:14px; display:grid; grid-template-columns:repeat(3, 56px); gap:8px; pointer-events:auto;';
+  touchLayer.appendChild(actionsPad);
+
+  function createActionBtn(label, borderCol, onDown, onUp) {
+    var b = document.createElement('div');
+    b.className = 'mob-btn';
+    b.style.height = '52px';
+    b.style.borderColor = borderCol;
+    b.innerHTML = label;
+
+    b.addEventListener('touchstart', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof initAudio === 'function') initAudio();
+      b.classList.add('pressed');
+      if (onDown) onDown();
+    }, { passive: false });
+
+    var endFn = function(e) {
+      e.preventDefault();
+      b.classList.remove('pressed');
+      if (onUp) onUp();
+    };
+    b.addEventListener('touchend', endFn, { passive: false });
+    b.addEventListener('touchcancel', endFn, { passive: false });
+    actionsPad.appendChild(b);
+    return b;
+  }
+
+  // Верхний ряд: Щит [Q], Миномёт [E], Сваи [ПРОБЕЛ]
+  createActionBtn('ЩИТ<br>[Q]', '#38bdf8', function() {
+    if (typeof activateShield === 'function') activateShield();
+  });
+  createActionBtn('ГРАД<br>[E]', '#fb923c', function() {
+    if (typeof fireGrad === 'function') fireGrad();
+  });
+  createActionBtn('СВАИ<br>[⚓]', '#facc15', function() {
+    if (typeof toggleAnchor === 'function') toggleAnchor();
+  });
+
+  // Нижний ряд: Лазер (удержание), Рельсотрон (огонь), Действие [X] (выход пилота / капсула)
+  createActionBtn('КАПСУЛА<br>/ ЛЮК [X]', '#a855f7', function() {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' }));
+  });
+  createActionBtn('ЛАЗЕР<br>(ЗАЖАТЬ)', '#ef4444',
+    function() { if (typeof mech !== 'undefined') mech.laserActive = true; },
+    function() { if (typeof mech !== 'undefined') mech.laserActive = false; }
+  );
+  createActionBtn('РЕЛЬСА<br>[ОГОНЬ]', '#38bdf8', function() {
+    if (typeof fireRailgun === 'function') fireRailgun();
+  });
+
+  // 5. Сенсорная панель управления армией СОК для боёв Главы 3
+  var ch3TouchBar = document.createElement('div');
+ch3TouchBar.style.cssText = 'position:absolute; top:50px; left:10px; display:none; flex-wrap:wrap; gap:5px; max-width:260px; pointer-events:auto;';
+touchLayer.appendChild(ch3TouchBar);
+function addCh3MiniBtn(text, col, fn) {
+var mb = document.createElement('div');
+mb.className = 'mob-btn';
+mb.style.cssText = 'padding:5px 7px; font-size:10px; border-color:' + col + '; border-radius:6px;';
+mb.innerText = text;
+mb.addEventListener('touchstart', function(e) {
+e.preventDefault();
+e.stopPropagation();
+fn();
+}, { passive: false });
+ch3TouchBar.appendChild(mb);
+}
+addCh3MiniBtn('+Пехота', '#4ade80', function() { if (typeof spawnCh3Squad === 'function') spawnCh3Squad('infantry'); });
+addCh3MiniBtn('+Танк', '#4ade80', function() { if (typeof spawnCh3Squad === 'function') spawnCh3Squad('tank'); });
+addCh3MiniBtn('+БРЭМ', '#38bdf8', function() { if (typeof spawnCh3Squad === 'function') spawnCh3Squad('repair'); });
+addCh3MiniBtn('За мной', '#facc15', function() { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ' })); });
+addCh3MiniBtn('Стоп', '#fb923c', function() { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); });
+addCh3MiniBtn('В точку', '#ef4444', function() { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG' })); });
+setInterval(function() {
+var showCh3 = (typeof isCh3Battle === 'function' && isCh3Battle());
+ch3TouchBar.style.display = showCh3 ? 'flex' : 'none';
+}, 400);
+})();
+
 </script>
 </body>
 </html>
