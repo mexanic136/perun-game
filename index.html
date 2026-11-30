@@ -8676,21 +8676,52 @@ function updateCh3EnemyCommander() {
     b.style.borderColor = borderCol;
     b.innerHTML = label;
 
+    var btnTouchId = null;
+
     b.addEventListener('touchstart', function(e) {
       e.preventDefault();
       e.stopPropagation();
       if (typeof initAudio === 'function') initAudio();
       b.classList.add('pressed');
+      if (e.changedTouches.length > 0) {
+        var t = e.changedTouches[0];
+        btnTouchId = t.identifier;
+        if (aimTouchId === null) {
+          aimTouchId = t.identifier;
+          updateAimFromTouch(t.clientX, t.clientY);
+        }
+      }
       if (onDown) onDown();
+    }, { passive: false });
+
+    b.addEventListener('touchmove', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        if (t.identifier === btnTouchId) {
+          updateAimFromTouch(t.clientX, t.clientY);
+          break;
+        }
+      }
     }, { passive: false });
 
     var endFn = function(e) {
       e.preventDefault();
-      b.classList.remove('pressed');
-      if (onUp) onUp();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        if (t.identifier === btnTouchId) {
+          btnTouchId = null;
+          if (aimTouchId === t.identifier) aimTouchId = null;
+          b.classList.remove('pressed');
+          if (onUp) onUp();
+          break;
+        }
+      }
     };
     b.addEventListener('touchend', endFn, { passive: false });
     b.addEventListener('touchcancel', endFn, { passive: false });
+
     actionsPad.appendChild(b);
     return b;
   }
