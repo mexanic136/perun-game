@@ -8488,7 +8488,7 @@ function updateCh3EnemyCommander() {
     '}' +
     '.mob-btn {' +
       'background: rgba(17, 24, 22, 0.85); border: 2px solid #4ade80; color: #fff;' +
-      'font-family: "Courier New", monospace; font-weight: bold; font-size: 11px;' +
+      'font-family: "Courier New", monospace; font-weight: bold; font-size: 9px; line-height: 1.05; overflow: hidden;' +
       'border-radius: 10px; display: flex; align-items: center; justify-content: center;' +
       'text-align: center; user-select: none; -webkit-user-select: none; touch-action: none;' +
       'box-shadow: 0 0 10px rgba(0,0,0,0.6);' +
@@ -8561,6 +8561,18 @@ function updateCh3EnemyCommander() {
 
   // 4. Контейнер сенсорного управления (Виртуальный джойстик + Боевые кнопки)
   var gameBox = document.getElementById('game-container');
+  var fsBtn = document.createElement('button');
+  fsBtn.innerHTML = '⛶';
+  fsBtn.style.cssText = 'position:absolute; top:10px; left:10px; width:34px; height:34px; margin:0; padding:0; font-size:16px; background:rgba(17,22,20,0.85); border:1px solid #4ade80; color:#4ade80; z-index:260; border-radius:6px;';
+  fsBtn.onclick = function() {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(function(){});
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function(){});
+    } else {
+      document.exitFullscreen().catch(function(){});
+    }
+  };
+  gameBox.appendChild(fsBtn);
   var touchLayer = document.createElement('div');
   touchLayer.id = 'mobile-touch-controls';
   touchLayer.style.cssText = 'position:absolute; inset:0; pointer-events:none; z-index:160; display:none;';
@@ -8581,19 +8593,19 @@ function updateCh3EnemyCommander() {
 
   setInterval(checkMobileVisibility, 300);
 
-  // Левый стик (Движение WASD + Авто-форсаж при отклонении до края)
+  // Левый стик (компактный)
   var joyBase = document.createElement('div');
-  joyBase.style.cssText = 'position:absolute; left:16px; bottom:16px; width:104px; height:104px; border-radius:50%; background:rgba(15,23,20,0.55); border:2px solid rgba(74,222,128,0.55); pointer-events:auto; touch-action:none;';
+  joyBase.style.cssText = 'position:absolute; left:10px; bottom:10px; width:84px; height:84px; border-radius:50%; background:rgba(15,23,20,0.55); border:2px solid rgba(74,222,128,0.55); pointer-events:auto; touch-action:none;';
   var joyStick = document.createElement('div');
-  joyStick.style.cssText = 'position:absolute; left:32px; top:32px; width:40px; height:40px; border-radius:50%; background:rgba(74,222,128,0.75); border:2px solid #fff; pointer-events:none;';
+  joyStick.style.cssText = 'position:absolute; left:24px; top:24px; width:36px; height:36px; border-radius:50%; background:rgba(74,222,128,0.75); border:2px solid #fff; pointer-events:none;';
   joyBase.appendChild(joyStick);
   touchLayer.appendChild(joyBase);
 
   var joyTouchId = null;
   function resetJoystick() {
     joyTouchId = null;
-    joyStick.style.left = '32px';
-    joyStick.style.top = '32px';
+    joyStick.style.left = '24px';
+    joyStick.style.top = '24px';
     if (typeof keys !== 'undefined') {
       keys['KeyW'] = false; keys['KeyS'] = false;
       keys['KeyA'] = false; keys['KeyD'] = false;
@@ -8607,15 +8619,15 @@ function updateCh3EnemyCommander() {
     var cy = rect.top + rect.height / 2;
     var dx = touch.clientX - cx;
     var dy = touch.clientY - cy;
-    var maxR = 36;
+    var maxR = 26;
     var dist = Math.hypot(dx, dy);
     var clamped = Math.min(dist, maxR);
     var ang = Math.atan2(dy, dx);
 
     var kx = Math.cos(ang) * clamped;
     var ky = Math.sin(ang) * clamped;
-    joyStick.style.left = (32 + kx) + 'px';
-    joyStick.style.top = (32 + ky) + 'px';
+    joyStick.style.left = (22 + kx) + 'px';
+    joyStick.style.top = (22 + ky) + 'px';
 
     if (typeof keys !== 'undefined') {
       var deadzone = 10;
@@ -8623,7 +8635,7 @@ function updateCh3EnemyCommander() {
       keys['KeyS'] = dy > deadzone;
       keys['KeyA'] = dx < -deadzone;
       keys['KeyD'] = dx > deadzone;
-      keys['ShiftLeft'] = dist > 30; // Форсаж при полном отклонении стика
+      keys['ShiftLeft'] = dist > 22; // Форсаж при полном отклонении стика
     }
   }
 
@@ -8654,13 +8666,13 @@ function updateCh3EnemyCommander() {
 
   // Правый блок кнопок действий (Огонь, Лазер, Сваи, Град, Щит)
   var actionsPad = document.createElement('div');
-  actionsPad.style.cssText = 'position:absolute; right:14px; bottom:14px; display:grid; grid-template-columns:repeat(3, 56px); gap:8px; pointer-events:auto;';
+  actionsPad.style.cssText = 'position:absolute; right:8px; bottom:10px; display:grid; grid-template-columns:repeat(3, clamp(44px, 13vw, 52px)); gap:4px; pointer-events:auto;';
   touchLayer.appendChild(actionsPad);
 
   function createActionBtn(label, borderCol, onDown, onUp) {
     var b = document.createElement('div');
     b.className = 'mob-btn';
-    b.style.height = '52px';
+    b.style.height = '42px';
     b.style.borderColor = borderCol;
     b.innerHTML = label;
 
@@ -8695,7 +8707,7 @@ function updateCh3EnemyCommander() {
   });
 
   // Нижний ряд: Лазер (удержание), Рельсотрон (огонь), Действие [X] (выход пилота / капсула)
-  createActionBtn('КАПСУЛА<br>/ ЛЮК [X]', '#a855f7', function() {
+  createActionBtn('ЛЮК<br>[X]', '#a855f7', function() {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' }));
   });
   createActionBtn('ЛАЗЕР<br>(ЗАЖАТЬ)', '#ef4444',
