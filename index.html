@@ -4209,72 +4209,6 @@ update = function() {
   }
 };
 
-// УДАЛИТЬ ЭТОТ ДУБЛИКАТ (он идёт сразу после закрывающей }; первого блока balanceUpdateHook):
-  balanceUpdateHook();
-
-  if (inBaseMode && savedRepLvl > 0) {
-    baseState.autoRepairLevel = savedRepLvl;
-    if (!gameOver && (typeof isPaused === 'undefined' || !isPaused)) {
-      balanceRepairTick++;
-      if (balanceRepairTick >= 60) {
-        balanceRepairTick = 0;
-        var maxTargets = savedRepLvl === 3 ? 99 : savedRepLvl; // 1 цель на Ур.1, 2 на Ур.2, все на Ур.3
-        var healAmount = 50 * savedRepLvl;
-        var scrapCost = Math.max(2, 5 - savedRepLvl);
-
-        // Собираем только поврежденные стены и сортируем от самой разбитой к более целой
-        var damagedWalls = baseState.walls.filter(function(w) { return w.hp < w.maxHp; });
-        damagedWalls.sort(function(a, b) { return (a.hp / a.maxHp) - (b.hp / b.maxHp); });
-
-        var repairedCount = 0;
-        for (var i = 0; i < damagedWalls.length && repairedCount < maxTargets; i++) {
-          var wall = damagedWalls[i];
-          if (mech.scrap >= scrapCost) {
-            wall.hp = Math.min(wall.maxHp, wall.hp + healAmount);
-            mech.scrap -= scrapCost;
-            repairedCount++;
-            repairBeams.push({
-              x1: 425, y1: 325,
-              x2: wall.x + wall.w / 2, y2: wall.y + wall.h / 2,
-              timer: 18
-            });
-            updateHUD();
-         }
-       }
-     }
-   }
- };
-
-    if (!gameOver && (typeof isPaused === 'undefined' || !isPaused)) {
-      balanceRepairTick++;
-      if (balanceRepairTick >= 60) {
-        balanceRepairTick = 0;
-        var maxTargets = savedRepLvl === 3 ? 99 : savedRepLvl; // 1 цель на Ур.1, 2 на Ур.2, все на Ур.3
-        var healAmount = 50 * savedRepLvl;
-        var scrapCost = Math.max(2, 5 - savedRepLvl);
-
-        // Собираем только поврежденные стены и сортируем от самой разбитой к более целой
-        var damagedWalls = baseState.walls.filter(function(w) { return w.hp < w.maxHp; });
-        damagedWalls.sort(function(a, b) { return (a.hp / a.maxHp) - (b.hp / b.maxHp); });
-
-        var repairedCount = 0;
-        for (var i = 0; i < damagedWalls.length && repairedCount < maxTargets; i++) {
-          var wall = damagedWalls[i];
-          if (mech.scrap >= scrapCost) {
-            wall.hp = Math.min(wall.maxHp, wall.hp + healAmount);
-            mech.scrap -= scrapCost;
-            repairedCount++;
-            repairBeams.push({
-              x1: 425, y1: 325,
-              x2: wall.x + wall.w / 2, y2: wall.y + wall.h / 2,
-              timer: 18
-            });
-            updateHUD();
-         }
-       }
-     }
-   }
-
 // ================= ПАТЧ: БЫСТРЫЕ КАМИКАДЗЕ И УСИЛЕННЫЙ БОСС «АРХОНТ» =================
 
 // 1. Усиливаем параметры «Архонта» при высадке в Цитадель
@@ -7325,9 +7259,9 @@ function showChapterTwoVictoryModal() {
 
 // Добавление Ордена Героя Восьмого Сектора в окно «медали-достижения»
 setInterval(function() {
-  if (document.getElementById('card-order-sector8')) return;
-  var medOv = document.getElementById('medals-overlay');
+  if (document.getElementById('card-order-sector8')) return;  var medOv = document.getElementById('medals-overlay');
   if (!medOv || medOv.style.display === 'none') return;
+  var nodes = medOv.querySelectorAll('div, h2, h3');
   for (var i = 0; i < nodes.length; i++) {
     if (nodes[i].textContent && nodes[i].textContent.trim().toLowerCase() === 'медали-достижения') {
       var modalBox = nodes[i].parentElement;
